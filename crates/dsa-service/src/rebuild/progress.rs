@@ -196,8 +196,7 @@ impl Build<'_> {
 mod tests {
     use super::*;
 
-    /// The remaining requests are an estimate, not a bound: on Preprod a
-    /// window of 34,653 blocks cost 25,924 requests with its stake.
+    /// The remaining requests are an estimate, not a bound.
     #[test]
     fn the_progress_record_estimates_the_remaining_requests() {
         let plan = Plan {

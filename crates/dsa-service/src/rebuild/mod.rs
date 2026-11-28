@@ -468,7 +468,9 @@ pub async fn rebuild(context: Context<'_>) -> Result<Report, Error> {
             .as_str()
             .unwrap_or("rebuild_failed")
             .to_owned();
-        if let Ok(mut store) = recorder().await
+        // A build of another version is left as that version stored it.
+        if code != "rebuild_version_mismatch"
+            && let Ok(mut store) = recorder().await
             && let Some(progress) = store.building_progress().await.ok().flatten()
         {
             if let Some(again) = read_again(&code, &progress.phase)
@@ -486,7 +488,7 @@ pub async fn rebuild(context: Context<'_>) -> Result<Report, Error> {
             }
             let _ = store.record_calls(&provider.counts()).await;
             // A run that sent no request leaves the stored counts as they
-            // are: the build of another version keeps its own.
+            // are.
             let run = sent_since(&provider, &sent_at_start);
             if !run.is_empty() {
                 let _ = store
