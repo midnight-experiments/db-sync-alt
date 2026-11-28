@@ -45,7 +45,9 @@ jobs:
     name: PostgreSQL ${{ matrix.postgresql }} integration tests
     runs-on: ubuntu-24.04
     container: rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea
-    timeout-minutes: 30
+    # The suite takes 20 to 26 minutes on a hosted runner and varies by a few
+    # minutes from run to run.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       # db-sync-alt runs on PostgreSQL 17 and newer. The PostgreSQL 17 image is
