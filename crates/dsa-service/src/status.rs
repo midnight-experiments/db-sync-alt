@@ -551,6 +551,15 @@ pub fn compose(
     if database.is_some_and(|view| !view.tls_available) {
         warnings.push("database_tls_unavailable".to_owned());
     }
+    if let Some(major) = database
+        .map(|view| view.server_version_num / 10_000)
+        .filter(|major| *major > dsa_store::NEWEST_TESTED_SERVER_MAJOR)
+    {
+        warnings.push(format!(
+            "postgresql_newer_than_tested:{major}:{}",
+            dsa_store::NEWEST_TESTED_SERVER_MAJOR
+        ));
+    }
     if let Some(missing) = follower.and_then(|follower| follower.stake_missing)
         && now.saturating_sub(missing.since) > STAKE_MISSING_WARNING_SECONDS
     {

@@ -163,6 +163,8 @@ pub struct DatabaseView {
     pub size_bytes: i64,
     /// Whether the server has TLS enabled.
     pub tls_available: bool,
+    /// The server's `server_version_num`, for example 170011.
+    pub server_version_num: i32,
     /// `None` when no reader was named.
     pub reader_check: Option<ReaderCheck>,
 }
@@ -192,6 +194,7 @@ struct Raw {
     upkeep: BTreeMap<String, RawRecord>,
     size_bytes: i64,
     tls_available: bool,
+    server_version_num: i32,
 }
 
 fn upkeep(records: BTreeMap<String, RawRecord>) -> Result<Upkeep, Error> {
@@ -295,6 +298,7 @@ impl Store {
             upkeep: upkeep(raw.upkeep)?,
             size_bytes: raw.size_bytes,
             tls_available: raw.tls_available,
+            server_version_num: raw.server_version_num,
             reader_check,
         })
     }

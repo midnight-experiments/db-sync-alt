@@ -149,6 +149,7 @@ fn serving_view() -> DatabaseView {
         },
         size_bytes: 250_000_000,
         tls_available: true,
+        server_version_num: 170_011,
         reader_check: Some(ReaderCheck {
             role: "db_sync_alt_reader".to_owned(),
             passed: true,
@@ -570,6 +571,38 @@ fn missing_stake_of_the_target_epoch_is_a_warning() {
         "{:?}",
         status.warnings
     );
+}
+
+/// A server of a major version newer than the newest one db-sync-alt is
+/// tested on is a warning that names both versions, not a reason of
+/// `/health`.
+#[test]
+fn a_server_newer_than_the_tested_ones_is_a_warning() {
+    let newest = dsa_store::NEWEST_TESTED_SERVER_MAJOR;
+    let mut newer = serving_view();
+    newer.server_version_num = (newest + 1) * 10_000;
+    let status = compose(Some(&newer), Some(&following()), &settings(), NOW);
+    let versions = |status: &Status| {
+        status
+            .warnings
+            .iter()
+            .filter(|warning| warning.starts_with("postgresql_newer_than_tested"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        versions(&status),
+        vec![format!(
+            "postgresql_newer_than_tested:{}:{newest}",
+            newest + 1
+        )]
+    );
+    assert!(status.healthy, "{:?}", status.reason_codes);
+    let mut tested = serving_view();
+    tested.server_version_num = newest * 10_000 + 7;
+    let status = compose(Some(&tested), Some(&following()), &settings(), NOW);
+    assert_eq!(versions(&status), Vec::<String>::new());
+    assert!(status.healthy, "{:?}", status.reason_codes);
 }
 
 #[test]

@@ -39,4 +39,5 @@ SELECT jsonb_build_object(
  'upkeep',(SELECT coalesce(jsonb_object_agg(name,jsonb_build_object('at',floor(extract(epoch FROM at))::bigint,
    'detail',detail)),'{}'::jsonb) FROM dsa.upkeep),
  'size_bytes',pg_database_size(current_database()),
- 'tls_available',current_setting('ssl')='on')
+ 'tls_available',current_setting('ssl')='on',
+ 'server_version_num',current_setting('server_version_num')::int)
