@@ -37,8 +37,11 @@ The description holds:
 - the network, the profile hash, the keep-rule version (2), the node release
   (`2.1.101`), the database format (1) and the version of db-sync-alt that
   wrote it;
-- the origin of the data, with the target and tip of the database it came
-  from;
+- the origin of the data: `kind`, how the database that wrote the file got it
+  (for example `restored` or `rebuilt`); `source_kind`, `source_target_*` and
+  `source_tip_*`, the kind, target and tip of the first database of the line
+  of restores the file comes from; and after a restore the content and state
+  digests of the file restored;
 - the horizon, target and tip, each with height, hash and time, and the
   retention;
 - a digest per table, the content digest, the state digest, and the recorded

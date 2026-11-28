@@ -140,11 +140,11 @@ address that is in use (`listen_address_unavailable`).
 ## Answers the follower refuses
 
 The provider client reads every answer into the endpoint's type, and the
-follower checks it against the chain before it writes anything. When an
-answer fails either, nothing is written and the step is retried every 30
-seconds without end; `/status` shows the state `waiting` with the code, and
-`/health` fails once the database falls behind. A short spell is usually the
-provider's; a code that stays for one block points at that block.
+follower checks it against the chain before it writes anything. When an answer
+fails either, nothing is written and the step is retried every 30 seconds
+without end; `/status` shows the state `waiting` with the code, and `/health`
+answers 503 (`state_waiting`) until a retry succeeds. A short spell is usually
+the provider's; a code that stays for one block points at that block.
 
 | Code | What did not match |
 | --- | --- |

@@ -83,14 +83,15 @@ Reasons of `waiting`:
 | any other code | A failed step that is retried: a transport failure or 5xx of the provider (`provider_unavailable`, `provider_timeout`), an answer the provider client or the follower refused (for example `provider_invalid_response`, `transaction_count` or `cbor_body_hash_mismatch`), or a database condition. `wait_until` is the next attempt. |
 
 A failed step writes nothing and is retried after 1, 2, 4, 8 and 16 seconds and
-then every 30 seconds. A database condition, a transport failure or a provider
-5xx that lasts longer than `--database-fatal-after-seconds` ends the service
-with exit status 75. An answer that the provider client or the follower refuses
-never ends the service: it is retried every 30 seconds, named in
-`state_reason`, `error_code` and `last_error`, and `/health` turns 503 once the
-database falls behind. The client refuses an answer that is not valid for its
-endpoint, larger than the endpoint's limit, a 404 where the endpoint must
-answer, or another 4xx or 3xx status
+then every 30 seconds. Until a retry succeeds the state is `waiting` and
+`/health` answers 503 (`state_waiting`), also during a retry of a few seconds.
+A database condition, a transport failure or a provider 5xx that lasts longer
+than `--database-fatal-after-seconds` ends the service with exit status 75. An
+answer that the provider client or the follower refuses never ends the service:
+it is retried every 30 seconds, named in `state_reason`, `error_code` and
+`last_error`. The client refuses an answer that is not valid for its endpoint,
+larger than the endpoint's limit, a 404 where the endpoint must answer, or
+another 4xx or 3xx status
 ([troubleshooting](troubleshooting.md#answers-the-follower-refuses)).
 
 The database conditions that are retried: a lost connection, a server that is
@@ -183,7 +184,7 @@ composed. Times are Unix seconds unless stated. A position (`provider_head`,
 | `progress` | `blocks_remaining`, `blocks_per_hour` over the last 10 minutes, and `estimated_tip_at`, the expected time of reaching the tip. |
 | `last_update` | The last update: `at`, `duration_seconds`, `blocks` made final, `headers` stored, `events_written`, `rows_pruned`, and the `target` and `horizon` after it. |
 | `last_error` | The last error: `code`, `at` and `detail`, the full report. |
-| `retention` | `seconds`; `horizon_first_served_at`, when the horizon block was first served; `next_horizon_move_at`, the earliest time the horizon moves. |
+| `retention` | `seconds`; `horizon_first_served_at`, when the horizon block was first served; `next_horizon_move_at`, that time plus the retention: the earliest time the horizon moves. It moves at the next horizon advance after it, at most `--prune-interval-seconds` later, so the time can be in the past. |
 | `provider` | `utc_day`; `calls_today`; `calls_previous_days`, the seven UTC days before today with their `day` and `requests`; `pace_requests_per_second`; `requests_in_flight`; `last_refusal`, the provider's last 402, 418 or 429 with its `http_status`, `code`, `at` and `until`. |
 | `epochs` | `current_epoch`, the epoch of the stored tip; `newest_parameters_epoch`; `newest_stake_epoch`; `stake_failure`, the last failed read of an epoch whose distribution is still missing: its `epoch`, `at`, `retry_at`, `failures` and `error` with the cause ([provider](provider.md#stake-distributions)). |
 | `integrity` | `unspent_outputs`, as counted by the last supply check; `supply_check`, the last [supply check](#supply-check) with `at`, `passed`, `failure`, `supply` and `unspent_outputs`; `snapshot`, the last [daily snapshot file](#daily-snapshot-files) with `at`, `file`, `content_digest`, `target` and `bytes`; `unspent_at_profile_addresses`, the stored unspent outputs per profile address. |
