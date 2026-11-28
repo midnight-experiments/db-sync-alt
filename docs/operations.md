@@ -298,10 +298,11 @@ the service cancels its statements and ends with exit status 0 and the report
 `{"stopped":"stop_forced_after_grace","grace_seconds":10,"statements_cancelled":true,"partial_update":false}`:
 every update is one transaction, so a cancelled one leaves nothing behind.
 
-`docker stop` sends SIGTERM. Give the service more than 10 seconds before a
-supervisor kills it: the Compose file sets `stop_grace_period: 15s`. The gate
-lives in the database, so the node keeps reading the last update while the
-service is stopped, and gets the same answers as before.
+`docker stop` sends SIGTERM. Give the service more than 15 seconds before a
+supervisor kills it, the grace of 10 seconds and up to 5 seconds of cancel
+requests: the Compose file sets `stop_grace_period: 30s`. The gate lives in the
+database, so the node keeps reading the last update while the service is
+stopped, and gets the same answers as before.
 
 ## Upkeep
 
