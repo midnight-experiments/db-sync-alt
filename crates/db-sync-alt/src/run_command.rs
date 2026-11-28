@@ -24,10 +24,12 @@ pub(crate) const EXIT_STATUSES: &str = "\
 Exit status:
   0   stopped by SIGINT or SIGTERM
   1   a condition that retrying cannot cure: a rejected provider key, a
-      database of another network or format, a second writer, a retention
-      that differs from the stored one, a reader with more rights than the
-      node needs, an empty database without --snapshot, a closed gate found
-      at start, or a check that closed it
+      provider of another network, a database of another network or format,
+      a second writer, a retention that differs from the stored one, a
+      reader with more rights than the node needs, an empty database
+      without --snapshot, a --snapshot file that cannot be read when a
+      restore is needed, a closed gate found at start, or a check that
+      closed it
   2   an invalid flag value, found before any connection
   75  the database stayed unreachable, or the provider's transport failed,
       for longer than --database-fatal-after-seconds";

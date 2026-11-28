@@ -241,6 +241,8 @@ output carries only a command's result.
   and `writer_lock_taken`,
   `follower_retry` with the error and the time of the next attempt,
   `follower_state` on a change of state, `gate_closed` with the check's report,
+  `next_empty_below_head` with the stored tip and the provider's head, when
+  `/next` stays empty below the provider's head and the fork search starts,
   `retention_changed`, `status_read_failed` and `status_read_recovered`,
   `stake_stored` and `stake_read_failed` (with the epoch, the error with its
   cause, the failures in a row and the time of the next attempt), and
@@ -278,7 +280,7 @@ stop is forced after its grace ([stop and restart](#stop-and-restart)).
 | Status | Meaning |
 | --- | --- |
 | 0 | stopped by SIGINT or SIGTERM |
-| 1 | a condition that retrying cannot cure: a rejected provider key, a database of another network or format, a second writer, a retention that differs from the stored one, a reader with more rights than the node needs, an empty database without --snapshot, a closed gate found at start, or a check that closed it |
+| 1 | a condition that retrying cannot cure: a rejected provider key, a provider of another network, a database of another network or format, a second writer, a retention that differs from the stored one, a reader with more rights than the node needs, an empty database without --snapshot, a --snapshot file that cannot be read when a restore is needed, a closed gate found at start, or a check that closed it |
 | 2 | an invalid flag value, found before any connection |
 | 75 | the database stayed unreachable, or the provider's transport failed, for longer than --database-fatal-after-seconds |
 
