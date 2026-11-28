@@ -619,6 +619,14 @@ impl Script {
         Self::with_step(profile, 20)
     }
 
+    /// `new`, block 1 leaving the units `left_out` of the table unminted.
+    fn leaving_out(profile: &Profile, left_out: &[String]) -> Self {
+        Self {
+            left_out: left_out.to_vec(),
+            ..Self::new(profile)
+        }
+    }
+
     fn with_step(profile: &Profile, step: u64) -> Self {
         let table: std::collections::BTreeSet<String> =
             dsa_chain::profiles::fixed_descriptor_ids(profile)
@@ -1694,6 +1702,17 @@ async fn a_governance_output_missing_from_its_listing_refuses_the_build() -> Res
 /// into an output that height 8 burns, and minted again at 12 into an
 /// output never spent: the first row a build keeps for it is the one of 12.
 fn descriptor_chain(profile: &Profile, minted_twice: bool) -> Generated {
+    descriptor_chain_with(profile, minted_twice, false)
+}
+
+/// `descriptor_chain`; with `auth_after_target`, block 1 does not mint the
+/// auth unit (the highest ID of the Mainnet table), which is first minted
+/// at 45, after T: the build holds no auth descriptor.
+fn descriptor_chain_with(
+    profile: &Profile,
+    minted_twice: bool,
+    auth_after_target: bool,
+) -> Generated {
     let ordinary = |index: u8| {
         let mut key = [0x52; 28];
         key[0] = index;
@@ -1701,7 +1720,12 @@ fn descriptor_chain(profile: &Profile, minted_twice: bool) -> Generated {
     };
     let cnight = profile.assets.cnight.clone();
     let council = profile.assets.council.policy.clone();
-    let mut s = Script::new(profile);
+    let auth = profile.assets.auth.clone();
+    let mut s = if auth_after_target {
+        Script::leaving_out(profile, &[auth.unit()])
+    } else {
+        Script::new(profile)
+    };
     let mut tx = s.tx().mint(&cnight.policy, &cnight.name, 10);
     for index in 0..5_u8 {
         tx = tx.output(Output::new(ordinary(index), 1_500_000).token(
@@ -1738,6 +1762,13 @@ fn descriptor_chain(profile: &Profile, minted_twice: bool) -> Generated {
             transactions.push(s.tx().input(&cnight_minted, 1).output(
                 Output::new(ordinary(15), 1_400_000).token(&cnight.policy, &cnight.name, 2),
             ));
+        }
+        if height == 45 && auth_after_target {
+            transactions.push(
+                s.tx().mint(&auth.policy, &auth.name, 1).output(
+                    Output::new(ordinary(18), 2_000_000).token(&auth.policy, &auth.name, 1),
+                ),
+            );
         }
         let hashes = s.block(transactions);
         match height {
@@ -6933,6 +6964,125 @@ async fn an_asset_row_naming_no_descriptor_is_refused_at_publication() -> Result
     }
     assert!(!serves, "the database serves");
     rebuilt.cleanup().await
+}
+
+/// Descriptors are numbered by the rows the keep rule leaves. The item-8
+/// chain killed at publication; then a row the keep rule removes is added
+/// below H: an output of block 1's cNIGHT transaction, recorded as spent
+/// before H, holding `02`, earlier on the chain than every kept row of
+/// `01`, `03` and `02`. The same command publishes the conversion's
+/// database without that row, and numbers `01`, `03`, `02` after the
+/// table's highest ID by their kept rows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires an isolated PostgreSQL server"]
+async fn descriptor_ids_follow_the_rows_the_keep_rule_leaves() -> Result {
+    let profile = profile(1);
+    let g = descriptor_chain(&profile, false);
+    let council = profile.assets.council.policy.clone();
+    let highest = dsa_chain::profiles::fixed_descriptor_ids(&profile)
+        .into_iter()
+        .map(|(_, id)| id)
+        .max()
+        .unwrap_or(0);
+    let converted = Database::new().await?;
+    let (source, conversion) = edge_conversion(&profile, &g, &converted).await?;
+    let (rebuilt, fake) = killed_at_publication(&profile, &g).await?;
+    let client = common::connect(&rebuilt.config).await?;
+    let (tx, index, address): (i64, i32, String) = client
+        .query_one(
+            "SELECT tx_id,max(index)::integer+1,min(address) FROM serve.tx_out
+             WHERE tx_id BETWEEN 4096 AND 8191 GROUP BY tx_id ORDER BY tx_id LIMIT 1",
+            &[],
+        )
+        .await
+        .map(|row| (row.get(0), row.get(1), row.get(2)))?;
+    let ident: i64 = client
+        .query_one(
+            "SELECT id FROM serve.multi_asset WHERE policy=decode($1,'hex') AND name='\\x02'::bytea",
+            &[&council],
+        )
+        .await?
+        .get(0);
+    let output = tx * 4096 + i64::from(index);
+    rebuilt
+        .write(&format!(
+            "INSERT INTO serve.tx_out(id,tx_id,index,address,value,data_hash,consumed_by_tx_id)
+              VALUES ({output},{tx},{index},'{address}',1000000,NULL,NULL);
+             INSERT INTO serve.ma_tx_out(id,quantity,tx_out_id,ident) VALUES ({},1,{output},{ident});
+             INSERT INTO dsa.consumed_before_horizon(tx_out_id) VALUES ({output})",
+            output * 4096
+        ))
+        .await?;
+    let (_stopper, stop) = Stop::new();
+    let report = build(&profile, &fake, &rebuilt, EDGE_HORIZON, EDGE_TARGET, stop)
+        .await
+        .map_err(|error| format!("continued: {}", error.report()))?;
+    let differs = same(&report.verified, &conversion, "keep rule")
+        .err()
+        .map(|error| error.to_string());
+    let rows = harness::diff(&rebuilt.config, &converted.config).await?;
+    let rule = descriptor_ids(&profile, &rebuilt).await?;
+    let ids = unit_ids(&rebuilt).await?;
+    let removed: i64 = common::connect(&rebuilt.config)
+        .await?
+        .query_one("SELECT count(*) FROM serve.tx_out WHERE id=$1", &[&output])
+        .await?
+        .get(0);
+    let named = |name: &str| ids.get(&format!("{council}{name}")).copied();
+    let outcome = json!({"differs":differs,"rows":rows,"rule_breaks":rule,
+        "added_row_left":removed,"ids":{"01":named("01"),"02":named("02"),"03":named("03")}});
+    println!(
+        "{}",
+        json!({"event":"keep_rule_removes_a_first_row","outcome":outcome})
+    );
+    assert!(outcome["differs"].is_null(), "{outcome}");
+    assert_eq!(outcome["rows"], json!({}), "{outcome}");
+    assert_eq!(removed, 0, "{outcome}");
+    assert_eq!(outcome["rule_breaks"], json!([]), "{outcome}");
+    assert_eq!(
+        outcome["ids"],
+        json!({"01": highest + 1, "03": highest + 2, "02": highest + 3}),
+        "{outcome}"
+    );
+    rebuilt.cleanup().await?;
+    converted.cleanup().await?;
+    source.database.cleanup().await
+}
+
+/// The descriptors outside the table follow the table's highest ID also
+/// when the unit that holds it is absent: auth, the highest ID of the
+/// Mainnet table, is first minted after T, so the build holds no auth
+/// descriptor; `01`, `03` and `02` still take the table's highest + 1, + 2
+/// and + 3, and the build equals the conversion row by row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires an isolated PostgreSQL server"]
+async fn descriptor_ids_follow_the_tables_highest_id_when_its_unit_is_absent() -> Result {
+    let profile = profile(1);
+    let g = descriptor_chain_with(&profile, false, true);
+    let council = profile.assets.council.policy.clone();
+    let table = dsa_chain::profiles::fixed_descriptor_ids(&profile);
+    let auth = profile.assets.auth.unit();
+    let highest = table.iter().map(|(_, id)| *id).max().unwrap_or(0);
+    assert_eq!(
+        table
+            .iter()
+            .find(|(unit, _)| *unit == auth)
+            .map(|(_, id)| *id),
+        Some(highest),
+        "auth holds the table's highest ID"
+    );
+    let fake = Fake::with_chain(edge_chain(&profile, &g, EDGE_END), None).await;
+    let (_, built, _) =
+        built_equal_ids(&profile, &g, &fake, "the table's highest unit absent").await?;
+    let named = |name: &str| built.get(&format!("{council}{name}")).copied();
+    let ids =
+        json!({"auth": built.get(&auth), "01": named("01"), "03": named("03"), "02": named("02")});
+    println!("{}", json!({"event":"table_highest_absent","ids":ids}));
+    assert_eq!(
+        ids,
+        json!({"auth": null, "01": highest + 1, "03": highest + 2, "02": highest + 3})
+    );
+    Ok(())
 }
 
 /// A build whose window a check closed, killed inside the clear before it
