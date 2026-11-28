@@ -127,10 +127,12 @@ The gate stays closed for the whole build. Before it opens:
    closes the build's gate with `asset_conservation`.
 5. **Publication.** In one transaction: when the window holds no spend, the
    newest relevant spend below H is added (the keep rule keeps it); the keep
-   rule is applied once; every block from H to T gets its first-served time;
-   `verify` runs with all its checks ([verify](snapshots.md#verify)); the gate
-   opens. A fault found by `verify` ends the build with its code and nothing is
-   served.
+   rule is applied once; the asset descriptors are put at their IDs, the
+   network's fixed units at the table's and every other one after them by
+   the rows kept ([limits](#limits)); every block from H to T gets its
+   first-served time; `verify` runs with all its checks
+   ([verify](snapshots.md#verify)); the gate opens. A fault found by `verify`
+   ends the build with its code and nothing is served.
 
 ### What rests on the provider
 
@@ -393,10 +395,11 @@ the key.
 - **IDs of other asset descriptors.** A build gives the asset descriptors
   (`multi_asset` rows) of the network's fixed units the IDs the published
   files hold, and every other descriptor the next IDs after them, in the
-  chain order of the first row the build keeps for it. A database that
-  followed the chain numbers such a descriptor when it first stores it, so
-  its IDs for them can differ from a build's; the node looks up only the
-  fixed units' IDs and uses the others to join rows. None was found on
+  chain order of the first row the build keeps for it; publication refuses
+  a fixed unit at another ID (`fixed_descriptor_id_mismatch`). A database
+  that followed the chain numbers such a descriptor when it first stores
+  it, so its IDs for them can differ from a build's; the node looks up only
+  the fixed units' IDs and uses the others to join rows. None was found on
   Mainnet and Preprod.
 - **Networks.** Mainnet and Preprod only, as for every command
   ([limitations](limitations.md#networks-and-node-release)).
