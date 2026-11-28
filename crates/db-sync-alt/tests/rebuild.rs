@@ -599,8 +599,8 @@ async fn a_build_from_the_provider_equals_a_conversion() -> Result {
 
 /// Blocks of hand-built transactions, eight to an epoch, from height 1.
 /// Block 1 ends with a transaction that mints one of every unit of the
-/// network's table of fixed descriptors, as the real networks hold each of
-/// them, into an output of no profile.
+/// network's table of fixed descriptors (those `left_out` excepted), as the
+/// real networks hold each of them, into an output of no profile.
 struct Script {
     g: Generated,
     next_fund: u64,
@@ -610,6 +610,8 @@ struct Script {
     network: u8,
     /// Epochs left without a block so far.
     skipped: u32,
+    /// Units of the table that block 1 does not mint.
+    left_out: Vec<String>,
 }
 
 impl Script {
@@ -638,6 +640,7 @@ impl Script {
             table: table.into_iter().collect(),
             network: u8::from(profile.network == "mainnet"),
             skipped: 0,
+            left_out: Vec::new(),
         }
     }
 
@@ -688,6 +691,9 @@ impl Script {
             let mut output = Output::new(enterprise_address(self.network, [0x7e; 28]), 2_000_000);
             let mut tx = self.tx();
             for unit in self.table.clone() {
+                if self.left_out.contains(&unit) {
+                    continue;
+                }
                 tx = tx.mint(&unit[..56], &unit[56..], 1);
                 output = output.token(&unit[..56], &unit[56..], 1);
             }
@@ -5729,9 +5735,10 @@ struct Held {
 
 impl Held {
     /// Holds the statements of `database` that fire a trigger `spec` (its
-    /// timing, event, table, level and condition) on `table`, once a build
-    /// has laid the table out.
-    async fn on(database: &Database, table: &str, spec: &str) -> Result<Self> {
+    /// timing, event, table, level and condition) on `table` while the SQL
+    /// condition `when` holds (a trigger's own condition cannot read other
+    /// tables), once a build has laid the table out.
+    async fn on(database: &Database, table: &str, spec: &str, when: &str) -> Result<Self> {
         let holder = common::connect(&database.config).await?;
         for _ in 0..12_000 {
             let laid_out: bool = holder
@@ -5753,7 +5760,7 @@ impl Held {
             .batch_execute(&format!(
                 "CREATE SCHEMA IF NOT EXISTS dsa_test;
                  CREATE OR REPLACE FUNCTION dsa_test.held() RETURNS trigger LANGUAGE plpgsql AS
-                 $$BEGIN PERFORM pg_advisory_xact_lock({},{}); RETURN NEW; END$$;
+                 $$BEGIN IF {when} THEN PERFORM pg_advisory_xact_lock({},{}); END IF; RETURN NEW; END$$;
                  CREATE TRIGGER dsa_test_held {spec} EXECUTE FUNCTION dsa_test.held()",
                 HELD_LOCK.0, HELD_LOCK.1
             ))
@@ -5833,8 +5840,20 @@ async fn killed_at_held<F>(
 where
     F: std::future::Future<Output = std::result::Result<Report, follow::Error>>,
 {
+    killed_at_held_when(database, (table, spec, "true"), build).await
+}
+
+/// `killed_at_held`, holding only while the SQL condition `when` holds.
+async fn killed_at_held_when<F>(
+    database: &Database,
+    (table, spec, when): (&str, &str, &str),
+    build: F,
+) -> Result<(Held, i32, String)>
+where
+    F: std::future::Future<Output = std::result::Result<Report, follow::Error>>,
+{
     let hold = async {
-        let held = Held::on(database, table, spec).await?;
+        let held = Held::on(database, table, spec, when).await?;
         let (pid, statement) = held.waiting().await?;
         Result::Ok((held, pid, statement))
     };
@@ -6631,6 +6650,289 @@ async fn a_build_killed_in_its_newest_spend_search_or_publication_keeps_the_conv
     );
     converted.cleanup().await?;
     source.database.cleanup().await
+}
+
+/// Mainnet profile, the edge chain's H, T and length. Block 1 mints every
+/// unit of the network's table into one output (the `Script`'s rule) and
+/// cNIGHT into another. Height 10 mints council-policy `03`, never spent.
+/// Height 22, below H, spends block 1's table output, burns its auth unit
+/// and keeps the other table units in a new output: no auth output is
+/// unspent at H. Height 37, in the window, mints council-policy `02` and
+/// auth again. Returns the chain and block 1's table transaction (every
+/// table unit's first mint).
+fn fixed_unit_chain(profile: &Profile) -> (Generated, String) {
+    let ordinary = |index: u8| {
+        let mut key = [0x53; 28];
+        key[0] = index;
+        enterprise_address(1, key)
+    };
+    let cnight = profile.assets.cnight.clone();
+    let auth = profile.assets.auth.clone();
+    let council = profile.assets.council.policy.clone();
+    let table: Vec<String> = dsa_chain::profiles::fixed_descriptor_ids(profile)
+        .into_iter()
+        .map(|(unit, _)| unit)
+        .collect();
+    let mut s = Script::new(profile);
+    let minted = s
+        .tx()
+        .mint(&cnight.policy, &cnight.name, 10)
+        .output(Output::new(ordinary(0), 1_500_000).token(&cnight.policy, &cnight.name, 10));
+    let table_tx = s.block(vec![minted])[1].clone();
+    for height in 2..=EDGE_END {
+        let transactions: Vec<Tx> = match height {
+            10 => vec![
+                s.tx()
+                    .mint(&council, "03", 1)
+                    .output(Output::new(ordinary(12), 2_000_000).token(&council, "03", 1)),
+            ],
+            22 => {
+                let mut output = Output::new(ordinary(17), 1_900_000);
+                for unit in table.iter().filter(|unit| **unit != auth.unit()) {
+                    output = output.token(&unit[..56], &unit[56..], 1);
+                }
+                vec![
+                    s.tx()
+                        .input(&table_tx, 0)
+                        .mint(&auth.policy, &auth.name, -1)
+                        .output(output),
+                ]
+            }
+            37 => vec![
+                s.tx()
+                    .mint(&council, "02", 1)
+                    .output(Output::new(ordinary(14), 2_000_000).token(&council, "02", 1)),
+                s.tx().mint(&auth.policy, &auth.name, 1).output(
+                    Output::new(ordinary(16), 2_000_000).token(&auth.policy, &auth.name, 1),
+                ),
+            ],
+            _ => Vec::new(),
+        };
+        s.block(transactions);
+    }
+    (s.g, table_tx)
+}
+
+/// A unit of the network's table that the base does not write: the
+/// provider answers the auth unit's first mint (block 1's table
+/// transaction, asked right after `/assets/{auth}`) with a height after T,
+/// and auth has no output unspent at H; minted again in the window, its
+/// descriptor gets the follower's next sequence value there. Built without
+/// a stop, and killed once in the window (its first asset-row insert held,
+/// the build dropped and its backend ended, the sequence keeping the values
+/// the rolled-back insert took) then continued: each run ends in the
+/// conversion's database with auth at its table ID and every descriptor by
+/// the rule, or in a named refusal with nothing served; never in a bare
+/// database error or with auth at another ID.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires an isolated PostgreSQL server"]
+async fn a_table_unit_the_base_leaves_out_gets_its_table_id() -> Result {
+    let profile = profile(1);
+    let (g, table_tx) = fixed_unit_chain(&profile);
+    let auth = profile.assets.auth.unit();
+    let auth_id = dsa_chain::profiles::fixed_descriptor_ids(&profile)
+        .into_iter()
+        .find(|(unit, _)| *unit == auth)
+        .map(|(_, id)| id)
+        .ok_or("auth in the table")?;
+    let converted = Database::new().await?;
+    let (source, conversion) = edge_conversion(&profile, &g, &converted).await?;
+    let mut outcomes = Vec::new();
+    for case in ["uninterrupted", "killed_in_window"] {
+        let after_auth = Arc::new(AtomicBool::new(false));
+        let rewritten = Arc::new(AtomicUsize::new(0));
+        let hook: Hook = {
+            let (asset, txs) = (format!("/assets/{auth}"), format!("/txs/{table_tx}"));
+            let (after_auth, rewritten) = (after_auth.clone(), rewritten.clone());
+            Arc::new(move |path: &str, chain: &mut Chain, _| {
+                let path_only = path.split('?').next().unwrap_or(path);
+                if path_only.ends_with(&asset) {
+                    after_auth.store(true, Ordering::SeqCst);
+                    return None;
+                }
+                if path_only.ends_with(&txs) && after_auth.swap(false, Ordering::SeqCst) {
+                    let mut answer: serde_json::Value =
+                        serde_json::from_str(&chain.answer(path).body).ok()?;
+                    answer["block_height"] = json!(EDGE_END - 1);
+                    rewritten.fetch_add(1, Ordering::SeqCst);
+                    return Some(Behavior::json(answer));
+                }
+                None
+            })
+        };
+        let rebuilt = Database::new().await?;
+        empty(&rebuilt, &profile).await?;
+        let fake = Fake::with_chain(edge_chain(&profile, &g, EDGE_END), Some(hook)).await;
+        let mut held = None;
+        if case == "killed_in_window" {
+            let (_stopper, stop) = Stop::new();
+            let (holder, pid, text) = killed_at_held_when(
+                &rebuilt,
+                (
+                    "serve.ma_tx_out",
+                    "BEFORE INSERT ON serve.ma_tx_out FOR EACH STATEMENT",
+                    "(SELECT phase FROM dsa_rebuild.progress WHERE id=1)='window'",
+                ),
+                build(&profile, &fake, &rebuilt, EDGE_HORIZON, EDGE_TARGET, stop),
+            )
+            .await?;
+            holder.release(pid).await?;
+            held = Some(text);
+        }
+        let (_stopper, stop) = Stop::new();
+        let result = build(&profile, &fake, &rebuilt, EDGE_HORIZON, EDGE_TARGET, stop).await;
+        let ended = match &result {
+            Ok(report) => {
+                let differs = same(&report.verified, &conversion, case)
+                    .err()
+                    .map(|error| error.to_string());
+                json!({"published": true, "resumed": report.resumed, "differs": differs,
+                    "rows": harness::diff(&rebuilt.config, &converted.config).await?})
+            }
+            Err(error) => json!({"published": false, "error": error.report()}),
+        };
+        let ids = unit_ids(&rebuilt).await?;
+        let outcome = json!({"case": case, "first_mint_rewritten": rewritten.load(Ordering::SeqCst),
+            "held": held, "ended": ended, "serving": serving(&rebuilt).await?,
+            "auth_id": ids.get(&auth), "rule_breaks": descriptor_ids(&profile, &rebuilt).await?});
+        println!(
+            "{}",
+            json!({"event":"table_unit_left_out","outcome":outcome})
+        );
+        outcomes.push(outcome);
+        rebuilt.cleanup().await?;
+    }
+    for outcome in &outcomes {
+        let ended = &outcome["ended"];
+        assert_eq!(outcome["first_mint_rewritten"], 1, "{outcome}");
+        if ended["published"] == true {
+            // The conversion's database, auth at its table ID, every
+            // descriptor by the rule.
+            assert!(ended["differs"].is_null(), "{outcome}");
+            assert_eq!(ended["rows"], json!({}), "{outcome}");
+            assert_eq!(outcome["auth_id"], auth_id, "{outcome}");
+            assert_eq!(outcome["rule_breaks"], json!([]), "{outcome}");
+            assert_eq!(outcome["serving"], true, "{outcome}");
+        } else {
+            // A refusal by name, nothing served.
+            assert_ne!(ended["error"]["error"], "database_error", "{outcome}");
+            assert_eq!(outcome["serving"], false, "{outcome}");
+        }
+    }
+    assert!(
+        outcomes[1]["held"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("INSERT INTO serve.ma_tx_out")),
+        "{}",
+        outcomes[1]
+    );
+    // The move places the table unit: both runs publish.
+    for outcome in &outcomes {
+        assert_eq!(outcome["ended"]["published"], true, "{outcome}");
+    }
+    converted.cleanup().await?;
+    source.database.cleanup().await
+}
+
+/// The item-8 chain (`descriptor_chain`, case a) built until its
+/// publication, killed while that opens the gate: the stored build with its
+/// window final and its newest spend below H, and the sequence value the
+/// rolled-back publication took for that spend's descriptor. Returns the
+/// database and its provider.
+async fn killed_at_publication(profile: &Profile, g: &Generated) -> Result<(Database, Fake)> {
+    let rebuilt = Database::new().await?;
+    empty(&rebuilt, profile).await?;
+    let fake = Fake::with_chain(edge_chain(profile, g, EDGE_END), None).await;
+    let (_stopper, stop) = Stop::new();
+    let (held, pid, _) = killed_at_held(
+        &rebuilt,
+        (
+            "dsa.position",
+            "BEFORE UPDATE ON dsa.position FOR EACH ROW WHEN (NEW.serving AND NOT OLD.serving)",
+        ),
+        build(profile, &fake, &rebuilt, EDGE_HORIZON, EDGE_TARGET, stop),
+    )
+    .await?;
+    held.release(pid).await?;
+    Ok((rebuilt, fake))
+}
+
+/// An asset row that names no descriptor is refused at publication by name
+/// (`referential_closure_failed`), as `verify`'s closure check refuses it:
+/// numbering the descriptors does not give it one. The item-8 chain killed
+/// at publication holds the descriptors outside the table at IDs with a
+/// gap (the rolled-back publication took a sequence value); an asset row is
+/// added on a cNIGHT output below H naming the ID in that gap, which the
+/// numbering hands to a descriptor. The same command refuses, twice, and
+/// nothing serves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires an isolated PostgreSQL server"]
+async fn an_asset_row_naming_no_descriptor_is_refused_at_publication() -> Result {
+    let profile = profile(1);
+    let g = descriptor_chain(&profile, false);
+    let highest = dsa_chain::profiles::fixed_descriptor_ids(&profile)
+        .into_iter()
+        .map(|(_, id)| id)
+        .max()
+        .unwrap_or(0);
+    let (rebuilt, fake) = killed_at_publication(&profile, &g).await?;
+    let client = common::connect(&rebuilt.config).await?;
+    // The IDs the descriptors outside the table hold at publication: those
+    // stored and the sequence's next value, which the newest spend's
+    // descriptor takes; and the IDs the numbering gives them.
+    let mut before: std::collections::BTreeSet<i64> = client
+        .query("SELECT id FROM serve.multi_asset WHERE id>$1", &[&highest])
+        .await?
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    let next: i64 = client
+        .query_one(
+            "SELECT CASE WHEN is_called THEN last_value+1 ELSE last_value END FROM dsa.multi_asset_id_seq",
+            &[],
+        )
+        .await?
+        .get(0);
+    before.insert(next);
+    let after: std::collections::BTreeSet<i64> =
+        (highest + 1..=highest + before.len() as i64).collect();
+    let free = *after
+        .difference(&before)
+        .next()
+        .ok_or("no gap in the descriptor IDs after the kill")?;
+    let (output, row): (i64, i64) = client
+        .query_one(
+            "SELECT tx_out_id,max(id)+1 FROM serve.ma_tx_out WHERE tx_out_id<$1::bigint*16777216
+             GROUP BY tx_out_id ORDER BY tx_out_id LIMIT 1",
+            &[&i64::from(EDGE_HORIZON)],
+        )
+        .await
+        .map(|row| (row.get(0), row.get(1)))?;
+    rebuilt
+        .write(&format!(
+            "INSERT INTO serve.ma_tx_out(id,quantity,tx_out_id,ident) VALUES ({row},7,{output},{free})"
+        ))
+        .await?;
+    let mut refusals = Vec::new();
+    for _ in 0..2 {
+        let (_stopper, stop) = Stop::new();
+        let result = build(&profile, &fake, &rebuilt, EDGE_HORIZON, EDGE_TARGET, stop).await;
+        refusals.push(match result {
+            Ok(_) => json!({"published": true}),
+            Err(error) => error.report(),
+        });
+    }
+    let serves = serving(&rebuilt).await?;
+    println!(
+        "{}",
+        json!({"event":"asset_row_naming_no_descriptor","ids_before":before,"ids_after":after,
+            "orphan_ident":free,"refusals":refusals,"serving":serves})
+    );
+    for refusal in &refusals {
+        assert_eq!(refusal["error"], "referential_closure_failed", "{refusal}");
+    }
+    assert!(!serves, "the database serves");
+    rebuilt.cleanup().await
 }
 
 /// A build whose window a check closed, killed inside the clear before it

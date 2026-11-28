@@ -57,23 +57,33 @@ pub(crate) struct Checks {
     /// time for every height H…T and the parameters of every window epoch.
     /// This reads the whole store again, so loads leave it to `verify`.
     exact: bool,
+    /// Each unit of the network's table of fixed descriptors that the store
+    /// holds has the table's ID. A build numbers them so; a conversion keeps
+    /// the IDs of its source.
+    fixed_ids: bool,
 }
 impl Checks {
     pub(crate) const LOAD: Self = Self {
         gate: false,
         exact: false,
+        fixed_ids: false,
     };
     pub(crate) const SNAPSHOT: Self = Self {
         gate: true,
         exact: false,
+        fixed_ids: false,
     };
     const COMMAND: Self = Self {
         gate: true,
         exact: true,
+        fixed_ids: false,
     };
     /// A build's publication: every check, inside the transaction that opens
     /// the gate.
-    pub(crate) const PUBLISH: Self = Self::COMMAND;
+    pub(crate) const PUBLISH: Self = Self {
+        fixed_ids: true,
+        ..Self::COMMAND
+    };
 }
 
 impl Store {
@@ -236,6 +246,20 @@ pub(crate) async fn verify<C: GenericClient>(
         AND NOT EXISTS(SELECT 1 FROM serve.ma_tx_out a WHERE a.ident=m.id))";
     if exists(client, extra_descriptor, &[&fixed]).await? {
         return Err(Error::Refusal("extra_asset_descriptor"));
+    }
+    if checks.fixed_ids {
+        let table = dsa_chain::profiles::fixed_descriptor_ids(profile);
+        let units = table
+            .iter()
+            .map(|(unit, _)| unit.clone())
+            .collect::<Vec<_>>();
+        let ids = table.iter().map(|(_, id)| *id).collect::<Vec<_>>();
+        let moved = "SELECT EXISTS(SELECT 1 FROM serve.multi_asset m
+            JOIN unnest($1::text[],$2::bigint[]) f(unit,id) ON f.unit=encode(m.policy,'hex')||encode(m.name,'hex')
+            WHERE m.id<>f.id)";
+        if exists(client, moved, &[&units, &ids]).await? {
+            return Err(Error::Refusal("fixed_descriptor_id_mismatch"));
+        }
     }
     let contiguous = "SELECT count(*)=$3::bigint-$1::bigint+1 AND count(*) FILTER(WHERE id>$3)=0
         FROM serve.block WHERE id>=$1::bigint AND $2::bigint<=$3";
