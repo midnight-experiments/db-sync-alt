@@ -14,8 +14,10 @@
 //! database that builds. A build whose window a check closed is cleared of
 //! its base and window and built again in the same database. Publication is one transaction: the newest spend
 //! below H when the window holds none (K10), the pruned form of the keep rule
-//! applied once, the follower's state rows, the first-served times, `verify`
-//! with every check, the open gate and the end of `dsa_rebuild`.
+//! applied once, every descriptor put at its ID (the network's table's, the
+//! others numbered by the rows kept), the follower's state rows, the
+//! first-served times, `verify` with every check, the open gate and the end
+//! of `dsa_rebuild`.
 
 use std::collections::BTreeMap;
 
@@ -241,8 +243,8 @@ async fn insert(
     if !c.asset.id.is_empty() {
         if existing {
             // Rows added to stored ones (the newest spend below H) bring the
-            // descriptors they need, numbered as the follower numbers new
-            // ones.
+            // descriptors they need; publication numbers them with the
+            // others outside the table.
             transaction
                 .execute(INSERT_ASSETS, &[&c.asset.policy, &c.asset.name])
                 .await?;
@@ -314,6 +316,69 @@ async fn insert(
             )
             .await?;
     }
+    Ok(())
+}
+
+/// Puts every descriptor at the ID the rule gives it: each unit of the
+/// network's table at its table ID, every other descriptor after the
+/// table's highest ID in the chain order of the first row kept for it (its
+/// lowest `ma_tx_out` ID). So a build's IDs follow from the rows it keeps,
+/// whichever step wrote a descriptor (the base, the window, the newest
+/// spend below the horizon) and whatever sequence values a stopped run
+/// took. The targets are distinct (a unit has one descriptor, and the
+/// others come after the table), so the move cannot collide: each
+/// descriptor not at its target moves to the negative of its target, which
+/// no descriptor holds, then to its target, and `ma_tx_out.ident` follows
+/// it (it has no foreign key). An asset row that names no descriptor is
+/// refused first, as `verify`'s closure check refuses it: the move must not
+/// give it one.
+async fn number_descriptors(transaction: &Transaction<'_>, profile: &Profile) -> Result<(), Error> {
+    let table = dsa_chain::profiles::fixed_descriptor_ids(profile);
+    let highest = table.iter().map(|(_, id)| *id).max().unwrap_or(0);
+    let (mut policies, mut names, mut ids) = (Vec::new(), Vec::new(), Vec::new());
+    for (unit, id) in &table {
+        let decoded = |hex_text: &str| {
+            hex::decode(hex_text).map_err(|_| Error::Refusal("rebuild_invalid_row"))
+        };
+        policies.push(decoded(unit.get(..56).unwrap_or_default())?);
+        names.push(decoded(unit.get(56..).unwrap_or_default())?);
+        ids.push(*id);
+    }
+    let orphan: bool = transaction
+        .query_one(
+            "SELECT EXISTS(SELECT 1 FROM serve.ma_tx_out a
+              WHERE NOT EXISTS(SELECT 1 FROM serve.multi_asset m WHERE m.id=a.ident))",
+            &[],
+        )
+        .await?
+        .get(0);
+    if orphan {
+        return Err(Error::Refusal("referential_closure_failed"));
+    }
+    transaction
+        .execute(
+            "WITH fixed AS (SELECT * FROM unnest($1::bytea[],$2::bytea[],$3::bigint[]) f(policy,name,id)),
+             target AS (
+              SELECT m.id,f.id AS target FROM serve.multi_asset m
+               JOIN fixed f ON f.policy=m.policy AND f.name=m.name
+              UNION ALL
+              SELECT m.id,$4::bigint+row_number() OVER (
+               ORDER BY (SELECT min(a.id) FROM serve.ma_tx_out a WHERE a.ident=m.id),m.id)
+              FROM serve.multi_asset m
+              WHERE NOT EXISTS(SELECT 1 FROM fixed f WHERE f.policy=m.policy AND f.name=m.name)),
+             moving AS (SELECT id,target FROM target WHERE id<>target),
+             moved AS (UPDATE serve.multi_asset m SET id=-v.target FROM moving v WHERE m.id=v.id)
+             UPDATE serve.ma_tx_out a SET ident=-v.target FROM moving v WHERE a.ident=v.id",
+            &[&policies, &names, &ids, &highest],
+        )
+        .await?;
+    transaction
+        .execute(
+            "WITH moved AS (UPDATE serve.multi_asset SET id=-id WHERE id<0)
+             UPDATE serve.ma_tx_out SET ident=-ident WHERE ident<0",
+            &[],
+        )
+        .await?;
     Ok(())
 }
 
@@ -641,9 +706,11 @@ impl Store {
     }
 
     /// Publishes a build that reached its target: the newest spend below the
-    /// horizon when the window holds none, the keep rule applied once, the
-    /// follower's state rows, first-served times now, `verify` with every
-    /// check, the open gate. Nothing is served unless all of it commits.
+    /// horizon when the window holds none, the keep rule applied once, every
+    /// descriptor put at its ID (the network's table's, the others numbered
+    /// by the rows kept), the follower's state rows, first-served times now,
+    /// `verify` with every check, the open gate. Nothing is served unless all
+    /// of it commits.
     pub async fn publish_building(
         &mut self,
         profile: &Profile,
@@ -688,6 +755,7 @@ impl Store {
             },
         )
         .await?;
+        number_descriptors(&transaction, profile).await?;
         transaction
             .batch_execute("DELETE FROM dsa.first_served;DELETE FROM dsa.unspent;DELETE FROM dsa.service_state")
             .await?;
