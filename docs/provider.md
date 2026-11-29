@@ -115,6 +115,10 @@ a minute while the polls find nothing new, one page request per block with
 transactions, and the epoch requests. At the default poll of 20 seconds that is
 4,320 polls a day and at most 1,440 reads of the head.
 
+Measured with db-sync-alt 0.6.0 over the UTC day 2026-11-28, without an epoch
+change or a restart: Preprod 8,447 requests (about 352 an hour), Mainnet 8,494
+(about 354 an hour).
+
 ## A build from the provider
 
 `rebuild` builds a database without a snapshot file and sends its own

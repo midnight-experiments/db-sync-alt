@@ -66,3 +66,14 @@ over 43,919 real blocks gave the same answers as a full-history database of
 the same chain at the same target: 8,137 cases, 19,478 query executions, no
 difference, 41.3 s (2026-11-23, release build of a pre-release commit,
 PostgreSQL 17 in a container with 4 CPUs and 4 GiB).
+
+On Mainnet, `compare` runs far longer than the default
+`--overall-timeout-seconds` of 3,600 seconds: give it a larger value. Every
+comparison holds the pair that spans the whole window, whatever `--max-pairs`
+is, and on it the node's query of the cNIGHT outputs returns about 289,000
+rows, read 256 at a time at about 4.5 seconds a page: more than an hour for
+that query on one side alone. A run at the default 500 pairs had not finished
+after 46 minutes (2026-11-28, db-sync-alt 0.6.0, two restores of the Mainnet
+snapshot file of release 0.6.0, PostgreSQL 17 with the memory settings of the
+Compose file in a container with 4 CPUs, 4 GiB and NVMe writes capped at
+48 MiB/s).
