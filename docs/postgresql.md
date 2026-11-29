@@ -2,7 +2,8 @@
 
 You provide the PostgreSQL server, version 17 or newer, as you would for
 cardano-db-sync. db-sync-alt is tested on PostgreSQL 17, 18 and 19 and refuses
-a server older than 17 (`postgresql_17_or_newer_required`). A snapshot file
+a server older than 17 (`postgresql_17_or_newer_required`); on a major version
+newer than 19 `/status` warns (`postgresql_newer_than_tested`). A snapshot file
 written on one of these versions restores on another; this is tested between
 each two of them, in both directions. TLS with host name verification and
 password (SCRAM) authentication is tested on each. The database can live on a

@@ -72,12 +72,28 @@ jobs:
             || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
                  --title "db-sync-alt $VERSION" \
                  --notes "db-sync-alt $VERSION: the Linux x86-64 archive, its checksums and the container image."
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber \
-            "dist/db-sync-alt-$VERSION-linux-x86_64.tar.gz" dist/SHA256SUMS
+          # Files the release holds are kept: another run builds an archive of
+          # other bytes, which would not match checksums already downloaded.
+          archive="db-sync-alt-$VERSION-linux-x86_64.tar.gz"
+          held=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          count=$(printf '%s\n' "$held" | grep -cxF -e "$archive" -e SHA256SUMS || true)
+          case "$count" in
+            0) gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                 "dist/$archive" dist/SHA256SUMS ;;
+            2) echo "The release holds $archive and SHA256SUMS: both are kept." ;;
+            *) echo "The release holds only one of $archive and SHA256SUMS; remove it by hand and run again."
+               exit 1 ;;
+          esac
       - name: Push the image
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$VERSION"
+          # An image the registry holds under this version is kept: a rebuilt
+          # one would replace it under the same tag.
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+            echo "The registry holds $IMAGE:$VERSION: it is kept."
+          else
+            docker push "$IMAGE:$VERSION"
+          fi
           docker logout ghcr.io

@@ -45,16 +45,16 @@ stored only when its sum equals the epoch's active stake from `/epochs/{n}`
 and the latest block's epoch did not move during the read.
 
 Within a read, a request that fails in transport (a timeout, a dropped
-connection, a 5xx) is sent again after the wait the client names, up to 5
-times, and a 402, 418 or 429 is waited out until the time it names; one failed
-request does not cost the whole read. A read that fails is tried again for
-that epoch only, whatever made it fail (a transport failure, a sum that does
-not match, a pool listed twice, an invalid row): after 1, 2, 4, 8, 16, 30, 60,
-300, 600 and 3,600 seconds and then every 21,600 seconds (6 hours). A read
-whose first request, the epoch's summary from `/epochs/{n}`, gets no answer
-costs at most 5 requests and is tried again after at most 600 seconds, so
-that it runs soon after an outage. Meanwhile the newer epochs are read, so one
-epoch that cannot be read does not hold back the others.
+connection, a 5xx) is sent again after the wait the client names,
+at most 5 times in all, and a 402, 418 or 429 is waited out until the time it
+names; one failed request does not cost the whole read. A read that fails is
+tried again for that epoch only, whatever made it fail (a transport failure, a
+sum that does not match, a pool listed twice, an invalid row): after 1, 2, 4,
+8, 16, 30, 60, 300, 600 and 3,600 seconds and then every 21,600 seconds (6
+hours). A read whose first request, the epoch's summary from `/epochs/{n}`,
+gets no answer costs at most 5 requests and is tried again after at most 600
+seconds, so that it runs soon after an outage. Meanwhile the newer epochs are
+read, so one epoch that cannot be read does not hold back the others.
 
 One read of an ended epoch costs about one request per registered pool (about
 2,900 on Mainnet). An epoch that never succeeds is read at most 14 times in
@@ -114,6 +114,10 @@ At the tip the follower sends one request per poll, at most one `/blocks/latest`
 a minute while the polls find nothing new, one page request per block with
 transactions, and the epoch requests. At the default poll of 20 seconds that is
 4,320 polls a day and at most 1,440 reads of the head.
+
+Measured with db-sync-alt 0.6.0 over the UTC day 2026-11-28, without an epoch
+change or a restart: Preprod 8,447 requests (about 352 an hour), Mainnet 8,494
+(about 354 an hour).
 
 ## A build from the provider
 

@@ -38,6 +38,11 @@ pub const DATABASE_FORMAT: i32 = 1;
 /// The oldest server db-sync-alt runs on, as `server_version_num`: PostgreSQL
 /// 17.0. Every newer major version is accepted.
 pub const MINIMUM_SERVER_VERSION: i32 = 170000;
+/// The newest major version db-sync-alt is tested on: the newest
+/// `postgresql` value of the integration matrix of
+/// `.github/workflows/ci.yml`. A newer server is accepted and `/status`
+/// warns.
+pub const NEWEST_TESTED_SERVER_MAJOR: i32 = 19;
 pub const KEEP_RULE_VERSION: i32 = dsa_chain::assets::RULE_VERSION as i32;
 pub const NODE_RELATIONS: [&str; 11] = dsa_chain::keep::TABLES;
 const WRITER_NAMESPACE: i32 = 0x647361;
@@ -865,5 +870,44 @@ mod server_version_tests {
         ] {
             assert_eq!(refusal(supported), None, "{supported}");
         }
+    }
+
+    /// The major versions of the integration matrix: every line
+    /// `postgresql: <major>`, a list item or not.
+    fn tested_majors(workflow: &str) -> Vec<i32> {
+        workflow
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim();
+                let line = line
+                    .strip_prefix('-')
+                    .filter(|rest| rest.starts_with(char::is_whitespace))
+                    .map_or(line, str::trim_start);
+                let value = line.strip_prefix("postgresql:")?.trim();
+                if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                    return None;
+                }
+                value.parse().ok()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_tested_versions_are_those_of_the_ci_matrix() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/ci.yml");
+        let workflow = std::fs::read_to_string(&path).expect("the CI workflow");
+        let majors = tested_majors(&workflow);
+        assert!(!majors.is_empty(), "no postgresql major in {path:?}");
+        assert_eq!(
+            majors.iter().max(),
+            Some(&NEWEST_TESTED_SERVER_MAJOR),
+            "{majors:?}"
+        );
+        assert_eq!(
+            majors.iter().min(),
+            Some(&(MINIMUM_SERVER_VERSION / 10000)),
+            "{majors:?}"
+        );
     }
 }

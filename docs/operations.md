@@ -83,14 +83,15 @@ Reasons of `waiting`:
 | any other code | A failed step that is retried: a transport failure or 5xx of the provider (`provider_unavailable`, `provider_timeout`), an answer the provider client or the follower refused (for example `provider_invalid_response`, `transaction_count` or `cbor_body_hash_mismatch`), or a database condition. `wait_until` is the next attempt. |
 
 A failed step writes nothing and is retried after 1, 2, 4, 8 and 16 seconds and
-then every 30 seconds. A database condition, a transport failure or a provider
-5xx that lasts longer than `--database-fatal-after-seconds` ends the service
-with exit status 75. An answer that the provider client or the follower refuses
-never ends the service: it is retried every 30 seconds, named in
-`state_reason`, `error_code` and `last_error`, and `/health` turns 503 once the
-database falls behind. The client refuses an answer that is not valid for its
-endpoint, larger than the endpoint's limit, a 404 where the endpoint must
-answer, or another 4xx or 3xx status
+then every 30 seconds. Until a retry succeeds the state is `waiting` and
+`/health` answers 503 (`state_waiting`), also during a retry of a few seconds.
+A database condition, a transport failure or a provider 5xx that lasts longer
+than `--database-fatal-after-seconds` ends the service with exit status 75. An
+answer that the provider client or the follower refuses never ends the service:
+it is retried every 30 seconds, named in `state_reason`, `error_code` and
+`last_error`. The client refuses an answer that is not valid for its endpoint,
+larger than the endpoint's limit, a 404 where the endpoint must answer, or
+another 4xx or 3xx status
 ([troubleshooting](troubleshooting.md#answers-the-follower-refuses)).
 
 The database conditions that are retried: a lost connection, a server that is
@@ -183,7 +184,7 @@ composed. Times are Unix seconds unless stated. A position (`provider_head`,
 | `progress` | `blocks_remaining`, `blocks_per_hour` over the last 10 minutes, and `estimated_tip_at`, the expected time of reaching the tip. |
 | `last_update` | The last update: `at`, `duration_seconds`, `blocks` made final, `headers` stored, `events_written`, `rows_pruned`, and the `target` and `horizon` after it. |
 | `last_error` | The last error: `code`, `at` and `detail`, the full report. |
-| `retention` | `seconds`; `horizon_first_served_at`, when the horizon block was first served; `next_horizon_move_at`, the earliest time the horizon moves. |
+| `retention` | `seconds`; `horizon_first_served_at`, when the horizon block was first served; `next_horizon_move_at`, that time plus the retention: the earliest time the horizon moves. It moves at the next horizon advance after it, at most `--prune-interval-seconds` later, so the time can be in the past. |
 | `provider` | `utc_day`; `calls_today`; `calls_previous_days`, the seven UTC days before today with their `day` and `requests`; `pace_requests_per_second`; `requests_in_flight`; `last_refusal`, the provider's last 402, 418 or 429 with its `http_status`, `code`, `at` and `until`. |
 | `epochs` | `current_epoch`, the epoch of the stored tip; `newest_parameters_epoch`; `newest_stake_epoch`; `stake_failure`, the last failed read of an epoch whose distribution is still missing: its `epoch`, `at`, `retry_at`, `failures` and `error` with the cause ([provider](provider.md#stake-distributions)). |
 | `integrity` | `unspent_outputs`, as counted by the last supply check; `supply_check`, the last [supply check](#supply-check) with `at`, `passed`, `failure`, `supply` and `unspent_outputs`; `snapshot`, the last [daily snapshot file](#daily-snapshot-files) with `at`, `file`, `content_digest`, `target` and `bytes`; `unspent_at_profile_addresses`, the stored unspent outputs per profile address. |
@@ -195,7 +196,7 @@ composed. Times are Unix seconds unless stated. A position (`provider_head`,
 | `capabilities` | What the database serves to node 2.1.101's operator commands: registered-candidate results are `unsupported` ([limitations](limitations.md)). |
 | `limitations` | The [limitations](limitations.md), each with a `code` and a `description`. |
 | `unsupported_node_statements` | The node's SQL statements a pruned database does not answer completely: those of the node's genesis subcommands. |
-| `warnings` | Conditions that do not fail `/health`: `database_tls_unavailable`; the reader warnings `reader_statement_timeout_unset`, `reader_idle_in_transaction_timeout_unset`, `reader_search_path_not_public`, `reader_connection_limit_unset` and `reader_connection_limit_below_node_pool` ([PostgreSQL](postgresql.md#the-reader-login)); `status_read_failed:<code>` while the database part cannot be read; `upkeep_failed:<job>:<code>` until an upkeep job succeeds again; and `stake_missing:<epoch>` while the target's epoch has had no stored stake distribution for more than 10 minutes at the tip. |
+| `warnings` | Conditions that do not fail `/health`: `database_tls_unavailable`; `postgresql_newer_than_tested:<major>:<newest tested>` when the server's major version is newer than the newest one db-sync-alt is tested on; the reader warnings `reader_statement_timeout_unset`, `reader_idle_in_transaction_timeout_unset`, `reader_search_path_not_public`, `reader_connection_limit_unset` and `reader_connection_limit_below_node_pool` ([PostgreSQL](postgresql.md#the-reader-login)); `status_read_failed:<code>` while the database part cannot be read; `upkeep_failed:<job>:<code>` until an upkeep job succeeds again; and `stake_missing:<epoch>` while the target's epoch has had no stored stake distribution for more than 10 minutes at the tip. |
 | `health` | The limits of `/health`: `max_lag_blocks`, `provider_observation_max_age_seconds` and `database_observation_max_age_seconds`. |
 
 `/status` and `/health` answer from memory: in a test, 1,000 requests in a row
@@ -241,6 +242,8 @@ output carries only a command's result.
   and `writer_lock_taken`,
   `follower_retry` with the error and the time of the next attempt,
   `follower_state` on a change of state, `gate_closed` with the check's report,
+  `next_empty_below_head` with the stored tip and the provider's head, when
+  `/next` stays empty below the provider's head and the fork search starts,
   `retention_changed`, `status_read_failed` and `status_read_recovered`,
   `stake_stored` and `stake_read_failed` (with the epoch, the error with its
   cause, the failures in a row and the time of the next attempt), and
@@ -278,7 +281,7 @@ stop is forced after its grace ([stop and restart](#stop-and-restart)).
 | Status | Meaning |
 | --- | --- |
 | 0 | stopped by SIGINT or SIGTERM |
-| 1 | a condition that retrying cannot cure: a rejected provider key, a database of another network or format, a second writer, a retention that differs from the stored one, a reader with more rights than the node needs, an empty database without --snapshot, a closed gate found at start, or a check that closed it |
+| 1 | a condition that retrying cannot cure: a rejected provider key, a provider of another network, a database of another network or format, a second writer, a retention that differs from the stored one, a reader with more rights than the node needs, an empty database without --snapshot, a --snapshot file that cannot be read when a restore is needed, a closed gate found at start, or a check that closed it |
 | 2 | an invalid flag value, found before any connection |
 | 75 | the database stayed unreachable, or the provider's transport failed, for longer than --database-fatal-after-seconds |
 
@@ -296,10 +299,11 @@ the service cancels its statements and ends with exit status 0 and the report
 `{"stopped":"stop_forced_after_grace","grace_seconds":10,"statements_cancelled":true,"partial_update":false}`:
 every update is one transaction, so a cancelled one leaves nothing behind.
 
-`docker stop` sends SIGTERM. Give the service more than 10 seconds before a
-supervisor kills it: the Compose file sets `stop_grace_period: 15s`. The gate
-lives in the database, so the node keeps reading the last update while the
-service is stopped, and gets the same answers as before.
+`docker stop` sends SIGTERM. Give the service more than 15 seconds before a
+supervisor kills it, the grace of 10 seconds and up to 5 seconds of cancel
+requests: the Compose file sets `stop_grace_period: 30s`. The gate lives in the
+database, so the node keeps reading the last update while the service is
+stopped, and gets the same answers as before.
 
 ## Upkeep
 

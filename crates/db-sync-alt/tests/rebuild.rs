@@ -4771,10 +4771,23 @@ async fn stored_requests(database: &Database) -> Result<Vec<(String, serde_json:
         .collect())
 }
 
+/// The service state row a build in `database` stored.
+async fn stored_service_state(database: &Database) -> Result<serde_json::Value> {
+    Ok(common::connect(&database.config)
+        .await?
+        .query_one(
+            "SELECT to_jsonb(s) FROM dsa.service_state s WHERE id=1",
+            &[],
+        )
+        .await?
+        .get(0))
+}
+
 /// A build stopped in its window continues only with the choices it began
 /// with and by the version that began it: another version is
 /// `rebuild_version_mismatch` and leaves the build's stored request counts
-/// as they are; another retention, window or horizon is
+/// and its stored service state as they are; another retention, window or
+/// horizon is
 /// `rebuild_plan_mismatch`. Continued with the same choices it equals
 /// the conversion, and its report holds the real window, the base's counts
 /// and the requests of the whole build by family, which add up to `calls`.
@@ -4825,7 +4838,7 @@ async fn a_stopped_build_continues_only_as_it_began() -> Result {
         "stop_requested"
     );
     // Another version refuses the build and changes none of its stored
-    // request counts.
+    // request counts and not its stored service state.
     let client = common::connect(&rebuilt.config).await?;
     let other_version = format!("{}+other", env!("CARGO_PKG_VERSION"));
     client
@@ -4835,6 +4848,7 @@ async fn a_stopped_build_continues_only_as_it_began() -> Result {
         )
         .await?;
     let before_version = stored_requests(&rebuilt).await?;
+    let state_before_version = stored_service_state(&rebuilt).await?;
     let (_stopper, stop) = Stop::new();
     let outcome = match build_with(
         &profile,
@@ -4849,6 +4863,7 @@ async fn a_stopped_build_continues_only_as_it_began() -> Result {
         Err(error) => json!({"case":"version","code":code(&error),"error":error.report()}),
     };
     let after_version = stored_requests(&rebuilt).await?;
+    let state_after_version = stored_service_state(&rebuilt).await?;
     let mut outcomes = vec![("rebuild_version_mismatch", outcome)];
     client
         .execute(
@@ -4913,6 +4928,10 @@ async fn a_stopped_build_continues_only_as_it_began() -> Result {
     assert_eq!(
         before_version, after_version,
         "another version changed the stored request counts"
+    );
+    assert_eq!(
+        state_before_version, state_after_version,
+        "another version changed the stored service state"
     );
     assert!(report.resumed);
     assert_eq!(report.plan.window_seconds, window, "the real window");

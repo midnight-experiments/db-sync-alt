@@ -37,8 +37,11 @@ The description holds:
 - the network, the profile hash, the keep-rule version (2), the node release
   (`2.1.101`), the database format (1) and the version of db-sync-alt that
   wrote it;
-- the origin of the data, with the target and tip of the database it came
-  from;
+- the origin of the data: `kind`, how the database that wrote the file got it
+  (for example `restored` or `rebuilt`); `source_kind`, `source_target_*` and
+  `source_tip_*`, the kind, target and tip of the first database of the line
+  of restores the file comes from; and after a restore the content and state
+  digests of the file restored;
 - the horizon, target and tip, each with height, hash and time, and the
   retention;
 - a digest per table, the content digest, the state digest, and the recorded
@@ -112,14 +115,16 @@ reports `"published": false` before its publishing commit was sent and
 `"outcome": "unknown"` after: run `status` and `verify` to see which state it
 reached.
 
-Measured restores (2026-11-23, release builds), with the content digest equal
-to the recorded one each time. PostgreSQL 17 ran in a container with 4 CPUs,
-4 GiB and NVMe writes capped at 48 MiB/s, on a 16-core x86-64 Linux host:
+Measured restores of the snapshot files of release 0.6.0 by db-sync-alt 0.6.0
+(2026-11-28), three of each, with the content digest equal to the recorded one
+each time. PostgreSQL 17 ran in a container with 4 CPUs, 4 GiB, NVMe writes
+capped at 48 MiB/s and the memory settings of the Compose file, on a 16-core
+x86-64 Linux host:
 
 | File | Restore |
 | --- | ---: |
-| Mainnet, a 7-day window, target 14,160,893 | 19.9 s |
-| Preprod, a 7-day window | 0.5 to 0.7 s |
+| Mainnet, target 14,247,629, 57.2 MB | 45.7 to 51.8 s |
+| Preprod, target 5,455,057, 2.2 MB | 0.78 to 0.93 s |
 
 The database sizes after a restore are in
 [PostgreSQL](postgresql.md#size-and-connections).
