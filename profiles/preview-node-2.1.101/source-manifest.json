@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/midnightntwrk/midnight-node",
-  "tag": "node-1.0.0",
-  "commit": "f4a4cd543e6fbdfa34e11671737598f5b40c19fd",
+  "tag": "node-2.1.101",
+  "commit": "86774edf8cc76345a5c3a4221f3fe80c094b1c33",
   "files": {
     "cnight-config.json": {
       "source": "res/preview/cnight-config.json",
@@ -21,17 +21,17 @@
     },
     "ics-config.json": {
       "source": "res/preview/ics-config.json",
-      "sha256": "6a08c3c4f64e1e9a5df478a94ec9b5126d260dc443dce41a02299c73c018754f"
+      "sha256": "9a9872aaf80057b12839c4a7b15484d1f787f8f707c500ffe83bbfd1ea1143a5"
     },
     "reserve-config.json": {
       "source": "res/preview/reserve-config.json",
-      "sha256": "62747113ba443f92720bed56206720e98723191a9c52fbd01ae92f456e2dfd18"
+      "sha256": "657a111ddfecaf033501f940fa59f7e39038ce05e1e9671da95cab4597a2d8db"
     }
   },
   "encoding_references": {
-    "primitives/mainchain-follower/src/data_source/cnight_observation.rs": "a625d74725b779dc206c6305fea5aac648d9ffb53de075f7b4686907cfabc24d",
+    "primitives/mainchain-follower/src/data_source/cnight_observation.rs": "d4e2ee37efb993feded2a838cc2f264f73e4068d347a0d957a9e704da0b6239b",
     "primitives/ics-observation/src/lib.rs": "2e5b5812f2e379f0b90bf5234327600eef41210ce7c690106d1ba34fc1969c4b",
     "primitives/reserve-observation/src/lib.rs": "b39e6ef9fa4b7dd8ed2f41100cc2d0a28ae210b984590422418ea57bda7a3ae2",
-    "node/src/chain_spec/mod.rs": "979edc8a4146394f0fef1a2494e24c8e2d064c4735ae5d31900eb4d09f0080ac"
+    "node/src/chain_spec/mod.rs": "65efe3dd4fd396cca6c0ce3a06350793b9d2a3c09dda4395d537bb723d2a6daf"
   }
 }

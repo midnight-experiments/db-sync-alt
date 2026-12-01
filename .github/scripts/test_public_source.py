@@ -153,6 +153,28 @@ class ProcessReferenceChecks(unittest.TestCase):
         for text in passed:
             self.assertEqual(self.errors(text),[],text)
 
+class ProvenanceChecks(unittest.TestCase):
+    def errors(self,files):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            for name,text in files.items():
+                (root/name).parent.mkdir(parents=True,exist_ok=True);(root/name).write_text(text)
+            errors,_=checker.check(root)
+        return sorted((name,code) for name,code in errors
+                      if code in {'pinned_hash_mismatch','missing_or_invalid_manifest'})
+
+    def test_a_profile_file_that_differs_from_its_manifest_is_refused(self):
+        config='{"amount": 1}\n'
+        digest=hashlib.sha256(config.encode()).hexdigest()
+        manifest={'commit':'0'*40,'files':{'a.json':{'source':'res/x/a.json','sha256':digest}}}
+        files={'reference/source-manifest.json':json.dumps({'commit':'0'*40,'files':{}}),
+               'profiles/x/a.json':config,'profiles/x/source-manifest.json':json.dumps(manifest)}
+        self.assertEqual(self.errors(files),[])
+        self.assertEqual(self.errors({**files,'profiles/x/a.json':'{"amount": 2}\n'}),
+                         [('profiles/x/a.json','pinned_hash_mismatch')])
+        without={name:text for name,text in files.items() if not name.startswith('profiles/')}
+        self.assertEqual(self.errors(without),[('provenance','missing_or_invalid_manifest')])
+
 class WorkflowImageChecks(unittest.TestCase):
     def errors(self,ci,dockerfile,compose):
         with tempfile.TemporaryDirectory() as directory:
