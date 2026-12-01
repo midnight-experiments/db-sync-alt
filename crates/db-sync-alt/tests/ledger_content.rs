@@ -676,11 +676,13 @@ async fn deep_and_repeated_key_witness_data_never_stops_the_follower() -> Result
         .await?,
         Some(true)
     );
-    assert_eq!(
-        scenario.fake.requests("/scripts/datum/"),
-        0,
-        "witness datums need no request"
-    );
+    for hash in [&deep_hash, &repeated_hash] {
+        assert_eq!(
+            scenario.fake.requests(&format!("/scripts/datum/{hash}")),
+            0,
+            "witness datums need no request"
+        );
+    }
     scenario.start.cleanup().await
 }
 
@@ -867,8 +869,19 @@ async fn exact_integers_and_repeated_keys_in_datums_never_stop_the_follower() ->
     transactions.push(hashed.clone());
     at_mapping.push((hashed, word_hash, word_value));
     // One holder output per datum, each with one cNIGHT unit of a held
-    // output, the rest of it back to its holder.
-    let (point, held) = &scenario.night[1];
+    // output (the unspent one with the most cNIGHT after the one of the
+    // ordinary transaction), the rest of it back to its holder.
+    let cnight = scenario.start.profile.assets.cnight.unit();
+    let (point, held) = scenario.night[1..]
+        .iter()
+        .max_by_key(|(_, held)| {
+            held.assets
+                .iter()
+                .filter(|asset| asset.unit() == cnight)
+                .map(|asset| asset.quantity)
+                .sum::<i128>()
+        })
+        .unwrap();
     let night = held
         .assets
         .iter()

@@ -6779,9 +6779,19 @@ async fn a_build_killed_in_its_newest_spend_search_or_publication_keeps_the_conv
             "ids_conversion":expected,"ids_whole":whole_ids})
     );
     assert!(backward.len() >= 2, "fewer than two backward lists");
+    // The search reads the units in bytewise order, so its first list is
+    // that of the smallest exact unit or governance policy (cNIGHT's on
+    // Mainnet).
+    let rule = dsa_chain::assets::AssetRule::from_profile(&profile);
+    let first = rule
+        .exact_units()
+        .iter()
+        .chain(rule.governance_policies())
+        .min()
+        .ok_or("no unit")?;
     assert!(
-        backward[0].contains(&format!("/assets/{}/", profile.assets.cnight.unit())),
-        "the first backward list is not cNIGHT's: {backward:?}"
+        backward[0].contains(&format!("/assets/{first}")),
+        "the first backward list is not {first}'s: {backward:?}"
     );
     assert_eq!(whole_ids, expected, "the uninterrupted build's IDs");
     for outcome in &outcomes {
@@ -7178,7 +7188,7 @@ async fn descriptor_ids_follow_the_rows_the_keep_rule_leaves() -> Result {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires an isolated PostgreSQL server"]
 async fn descriptor_ids_follow_the_tables_highest_id_when_its_unit_is_absent() -> Result {
-    let profile = profile(1);
+    let profile = harness::profile_of("mainnet");
     let g = descriptor_chain_with(&profile, false, true);
     let council = profile.assets.council.policy.clone();
     let table = dsa_chain::profiles::fixed_descriptor_ids(&profile);

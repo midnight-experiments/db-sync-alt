@@ -58,16 +58,28 @@ fn binary(value: &str) -> String {
     format!("\\x{value}")
 }
 
+/// The network of a seeded test: `DSA_TEST_NETWORK` when it is set, else
+/// Preprod for an even seed and Mainnet for an odd one.
+pub fn network(seed: u64) -> String {
+    network_or(if seed.is_multiple_of(2) {
+        "preprod"
+    } else {
+        "mainnet"
+    })
+}
+
+/// `DSA_TEST_NETWORK` when it is set, else `default`.
+pub fn network_or(default: &str) -> String {
+    std::env::var("DSA_TEST_NETWORK")
+        .ok()
+        .filter(|network| !network.is_empty())
+        .unwrap_or_else(|| default.to_owned())
+}
+
 impl Fixture {
+    /// The fixture of `seed` on the network of [`network`].
     pub fn base(seed: u64) -> Self {
-        Self::on(
-            if seed.is_multiple_of(2) {
-                "preprod"
-            } else {
-                "mainnet"
-            },
-            seed,
-        )
+        Self::on(&network(seed), seed)
     }
 
     /// As [`Fixture::base`] on the given network.

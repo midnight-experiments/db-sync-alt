@@ -53,6 +53,12 @@ docker rm -f dsa-test-pg
 docker network rm dsa-test
 ```
 
+`DSA_TEST_NETWORK` (`mainnet`, `preprod` or `preview`) sets the network of
+the tests that run on a seeded profile; without it, an even seed runs on
+Preprod and an odd one on Mainnet. Tests about one network's own files load
+that network whatever it is set to. CI runs the PostgreSQL 17 suite a second
+time with `DSA_TEST_NETWORK=preview`.
+
 `DSA_KEEP_CASES` sets how many generated chains the keep-rule tests check; CI
 uses 64. `keep_rule_realistic_plans` and `convert_scaled_source_cost` are long,
 and CI skips them too. `DSA_TEST_DATABASE_OTHER`, in the same form, names a
