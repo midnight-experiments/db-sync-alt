@@ -126,7 +126,12 @@ impl Database {
 }
 
 fn fixture(seed: u64) -> Fixture {
-    let mut f = Fixture::base(seed);
+    fixture_on(&fixtures::network(seed), seed)
+}
+
+/// As [`fixture`] on the given network.
+fn fixture_on(network: &str, seed: u64) -> Fixture {
+    let mut f = Fixture::on(network, seed);
     f.profile = Profile::load(&f.profile.network).unwrap();
     f.bounds.tip = f.bounds.target + f.profile.cardano.security_parameter;
     for h in 0..=f.bounds.tip {
@@ -1377,8 +1382,19 @@ async fn restore_refusals_leave_database_unchanged_and_interrupted_publication_r
     let dir = tempfile::tempdir()?;
     let mut sources = Vec::new();
     let mut files = Vec::new();
-    for seed in [311, 313, 312] {
-        let f = fixture(seed);
+    // Two files of the tests' network and one of another network.
+    let network = fixtures::network(311);
+    let other = if network == "preprod" {
+        "mainnet"
+    } else {
+        "preprod"
+    };
+    for (seed, on) in [
+        (311, network.as_str()),
+        (313, network.as_str()),
+        (312, other),
+    ] {
+        let f = fixture_on(on, seed);
         let source = Database::new().await?;
         populate(&source, &f).await?;
         let path = dir.path().join(format!("seed{seed}.dsa"));
@@ -1388,7 +1404,7 @@ async fn restore_refusals_leave_database_unchanged_and_interrupted_publication_r
         sources.push((f, source));
         files.push((path, description));
     }
-    let network = sources[0].0.profile.network.clone();
+    assert_eq!(sources[0].0.profile.network, network);
     assert_eq!(sources[1].0.profile.network, network);
     assert_ne!(sources[2].0.profile.network, network);
     let good = files[0].0.clone();

@@ -24,7 +24,7 @@ exit status.
 | `invalid_password_file` | The password file cannot be read or holds more than one line. | Put the password alone on one line. |
 | `invalid_tls_root_certificate` | The certificate file cannot be read or holds no PEM certificate. | Give the PEM file of the server's certificate authority. |
 | `conflicting_tls_configuration` | A certificate file was given for a connection with `sslmode=disable`. | Drop one of the two. |
-| `unsupported_network` | `--network` is not `mainnet` or `preprod`. | |
+| `unsupported_network` | `--network` is not `mainnet`, `preprod` or `preview`. | |
 | `provider_url_required` | No `--provider-url` and no default for the network. | |
 | `invalid_provider_configuration` | A provider value is out of range, or the key or certificate file cannot be read. | Check `--requests-per-second` (at most 10), `--max-in-flight` and the files. |
 | `invalid_listen_address` | `--listen` is not an address and port. | For example `0.0.0.0:18080`. |

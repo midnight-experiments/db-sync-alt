@@ -6,8 +6,8 @@ use common::fixtures::{
     model::{Header, keep},
     selected,
 };
-use common::{Database, connect, failure, file_args, fixture};
-use dsa_chain::{keep::TABLES, profiles::Profile};
+use common::{Database, connect, failure, file_args, fixture, fixture_on};
+use dsa_chain::keep::TABLES;
 use dsa_store::{
     Store,
     convert::{ConvertOptions, LegacySource},
@@ -619,53 +619,58 @@ async fn convert_preflight_refusals_preserve_pristine_and_created_destinations()
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL server"]
 async fn convert_network_identity_rejects_shared_units_and_uses_positive_anchor() -> Result {
-    // Preview-like schema5 data: only shared Preprod/Preview policies, never
-    // placeholder multi_asset rows as evidence of a held network-specific unit.
-    let mut f = fixture(204);
-    let shared = f.profile.assets.cnight.policy.clone();
-    f.chain
-        .output_assets
-        .retain(|_, a| f.chain.assets[&a.asset].policy == shared);
+    // Data whose only token is the cNIGHT unit, which Preprod and Preview
+    // share: it is evidence of neither network. Preprod's k sets the tip
+    // above both networks' targets.
+    let shared_only = |network: &str| {
+        let mut f = fixture_on(network, 204);
+        let shared = f.profile.assets.cnight.policy.clone();
+        f.chain
+            .output_assets
+            .retain(|_, a| f.chain.assets[&a.asset].policy == shared);
+        f
+    };
+    let f = shared_only("preprod");
     let source = Database::new().await?;
     source.legacy(&f).await?;
     let target = Database::new().await?;
     let before = target.catalog().await?;
-    target
-        .refusal(
-            "preprod",
-            &source.dsn(true),
-            &[],
-            "source_network_ambiguous",
-        )
-        .await?;
-    // Preview is deliberately unselectable before provider rebuild support.
-    target
-        .refusal("preview", &source.dsn(true), &[], "unsupported_network")
-        .await?;
-    assert_eq!(target.catalog().await?, before);
-    let preview: Profile =
-        serde_json::from_str(include_str!("../../dsa-chain/profiles/preview.json"))?;
-    let mut session = LegacySource::connect(source.reader_config(), None).await?;
-    let tx = session.snapshot().await?;
-    let mut store = Store::connect(target.config.clone(), None).await?;
-    let error = match store
-        .stage_conversion(&preview, &tx, &ConvertOptions::default())
-        .await
-    {
-        Ok(_) => panic!("placeholder Preview profile was accepted"),
-        Err(error) => error,
-    };
-    assert_eq!(
-        error.report()["error"],
-        "source_profile_has_no_positive_anchor"
-    );
-    drop(tx);
-    drop(session);
-    drop(store);
+    for network in ["preprod", "preview"] {
+        target
+            .refusal(network, &source.dsn(true), &[], "source_network_ambiguous")
+            .await?;
+    }
     assert_eq!(target.catalog().await?, before);
     source.cleanup().await?;
+    // Preview starts at the chain's start, so no block is pinned: an output
+    // holding Preview's council policy, which no other network names, is
+    // the evidence.
+    let mut f = shared_only("preview");
+    let council = f.output(8, 60, 0, "council", "council", Some(90_400));
+    let source = Database::new().await?;
+    source.legacy(&f).await?;
+    let out = target
+        .cli(
+            "convert",
+            "preview",
+            &["--source", &source.dsn(true), "--horizon-block", "6"],
+        )
+        .await?;
+    assert_eq!(
+        out["source"]["network_evidence"], "positive_network_exclusive_policy",
+        "{out}"
+    );
+    assert!(
+        target.rows().await?["tx_out"]
+            .iter()
+            .any(|row| row["id"] == council)
+    );
+    source.cleanup().await?;
+    target.cleanup().await?;
+    let target = Database::new().await?;
+    let before = target.catalog().await?;
     // A genuine positive Preprod anchor also works before any exclusive mint.
-    let mut f = fixture(206);
+    let mut f = fixture_on("preprod", 206);
     let offset = f.profile.start.block_number;
     f.translate_heights(offset);
     let source = Database::new().await?;

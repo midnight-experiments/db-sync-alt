@@ -27,10 +27,11 @@ Apache-2.0.
 - [Pinned Partner Chains package declaration](https://github.com/midnightntwrk/midnight-node/blob/86774edf8cc76345a5c3a4221f3fe80c094b1c33/partner-chains/toolkit/data-sources/db-sync/Cargo.toml)
 
 The six configuration files in each directory under `profiles/` are unchanged
-copies of upstream `res/<network>/`: `mainnet-node-1.0.0` and
-`preview-node-1.0.0` at commit `f4a4cd543e6fbdfa34e11671737598f5b40c19fd`
-(tag `node-1.0.0`), `preprod-node-1.0.400` at commit
-`3acfd2edecdcd91373b6a506933f4c14ad3f0308` (tag `node-1.0.400`). Their paths
+copies of upstream `res/<network>/`: `mainnet-node-1.0.0` at commit
+`f4a4cd543e6fbdfa34e11671737598f5b40c19fd` (tag `node-1.0.0`),
+`preprod-node-1.0.400` at commit `3acfd2edecdcd91373b6a506933f4c14ad3f0308`
+(tag `node-1.0.400`), `preview-node-2.1.101` at commit
+`86774edf8cc76345a5c3a4221f3fe80c094b1c33` (tag `node-2.1.101`). Their paths
 and SHA-256 hashes are recorded in each directory's `source-manifest.json`. The
 upstream root and Partner Chains root have no `NOTICE` file at tags
 `node-1.0.400` and `node-2.1.101`.

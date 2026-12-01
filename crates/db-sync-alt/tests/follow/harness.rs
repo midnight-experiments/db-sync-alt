@@ -62,14 +62,16 @@ impl Random {
     }
 }
 
-/// A real profile with a small security parameter.
+/// A real profile with a small security parameter, on the network of the
+/// seed: `DSA_TEST_NETWORK` when it is set, else Preprod for an even seed
+/// and Mainnet for an odd one.
 pub fn profile(seed: u64) -> Profile {
-    let mut profile = Profile::load(if seed.is_multiple_of(2) {
-        "preprod"
-    } else {
-        "mainnet"
-    })
-    .unwrap();
+    profile_of(&crate::common::fixtures::network(seed))
+}
+
+/// The real profile of `network` with a small security parameter.
+pub fn profile_of(network: &str) -> Profile {
+    let mut profile = Profile::load(network).unwrap();
     profile.cardano.security_parameter = K;
     profile
 }

@@ -17,5 +17,3 @@ These files are test input. `crates/dsa-chain/tests/legacy_profiles.rs` checks
 that the compiled Mainnet profile names the same addresses and asset units, the
 same start cursor and the same Cardano epoch values as these files: the
 full-history source layout that `convert` reads holds rows selected with them.
-`crates/db-sync-alt/tests/ledger_content.rs` reads the registered-candidates
-address from `registered-candidates-addresses.json`.

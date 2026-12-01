@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Verify the vendored node files against the pinned upstream checkout, and that
 every other node source file that issues SQL is listed, statement by statement,
-in crates/dsa-store/sql-outside-catalogue.json.
+in crates/dsa-store/sql-outside-catalogue.json. Each folder under profiles/
+whose source-manifest.json names the checked-out commit is compared with the
+checkout too: its files byte for byte, its encoding references by hash.
 
 SQL-looking literals are recognised by the rule of the catalogue extractor
 (crates/dsa-store/tests/extract/mod.rs); both implement the same rule."""
@@ -14,6 +16,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / 'reference'
+PROFILES = ROOT / 'profiles'
 OUTSIDE = ROOT / 'crates' / 'dsa-store' / 'sql-outside-catalogue.json'
 KEYWORDS = {'SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'ALTER', 'DROP',
             'TRUNCATE', 'COPY', 'GRANT', 'REVOKE', 'ANALYZE', 'VACUUM', 'EXPLAIN', 'LOCK',
@@ -158,6 +161,27 @@ def scan(sources, vendored, outside):
     return errors
 
 
+def profile_errors(profiles, node_source, head):
+    """Errors for the profile folders under `profiles` whose manifest names the
+    commit `head` of `node_source`: a file that differs from its upstream
+    source, or an encoding reference whose upstream file has another hash.
+    Returns (errors, number of folders compared)."""
+    errors, compared = [], 0
+    for path in sorted(profiles.glob('*/source-manifest.json')):
+        manifest = json.loads(path.read_text())
+        if manifest['commit'] != head:
+            continue
+        compared += 1
+        folder = path.parent.name
+        for name, entry in manifest['files'].items():
+            if (path.parent / name).read_bytes() != (node_source / entry['source']).read_bytes():
+                errors.append(f'node_source_bytes_mismatch: profiles/{folder}/{name}')
+        for source, digest in manifest.get('encoding_references', {}).items():
+            if hashlib.sha256((node_source / source).read_bytes()).hexdigest() != digest:
+                errors.append(f'encoding_reference_mismatch: profiles/{folder}: {source}')
+    return errors, compared
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--node-source', type=Path, required=True)
@@ -178,13 +202,15 @@ def main():
                                     text=True).split()
     sources = {name: (args.node_source / name).read_text(encoding='utf-8') for name in names}
     vendored = {entry['source'] for entry in manifest['files'].values()}
-    errors = scan(sources, vendored, outside)
+    errors, profiles = profile_errors(PROFILES, args.node_source, head)
+    errors += scan(sources, vendored, outside)
     for error in errors:
         print(error)
     if errors:
         print('Reference check failed: ' + str(len(errors)) + ' finding(s).')
         return 1
     print('Pinned reference source verified:', len(manifest['files']), 'files;',
+          profiles, 'profile folder(s) at the same commit;',
           len(sources), 'node source files scanned for SQL')
     return 0
 

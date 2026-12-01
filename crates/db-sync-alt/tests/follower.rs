@@ -402,10 +402,7 @@ async fn tip_forks_replace_only_headers_and_a_contradicted_target_closes_the_gat
 
     // Contradicted once, then the stored hash: following goes on.
     let once = Fake::with_chain(
-        Chain::from_generated(
-            &start.g,
-            dsa_service::epoch::stake_prefix(&start.profile.network),
-        ),
+        support::provided(&start.g, &start.profile),
         Some(contradiction(target, true)),
     )
     .await;
@@ -426,10 +423,7 @@ async fn tip_forks_replace_only_headers_and_a_contradicted_target_closes_the_gat
 
     // Contradicted twice, a minute apart: the gate closes.
     let twice = Fake::with_chain(
-        Chain::from_generated(
-            &start.g,
-            dsa_service::epoch::stake_prefix(&start.profile.network),
-        ),
+        support::provided(&start.g, &start.profile),
         Some(contradiction(target, false)),
     )
     .await;
@@ -507,10 +501,7 @@ async fn an_empty_next_below_a_higher_head_leads_to_the_fork_search() -> Result 
     let tip = start.g.block(target + K).unwrap().hash.clone();
     let empty = format!("/blocks/{tip}/next");
     let fake = Fake::with_chain(
-        Chain::from_generated(
-            &start.g,
-            dsa_service::epoch::stake_prefix(&start.profile.network),
-        ),
+        support::provided(&start.g, &start.profile),
         Some(Arc::new(move |path, _, _| {
             path.contains(&empty).then(|| Behavior::json(json!([])))
         })),
@@ -580,13 +571,15 @@ fn genesis(magic: u32) -> Behavior {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires an isolated PostgreSQL server"]
 async fn a_provider_of_another_network_never_closes_the_gate() -> Result {
-    let start = Start::new(29, 80, 20).await?;
+    another_network(Start::new(29, 80, 20).await?).await?;
+    another_network(Start::with_profile(harness::profile_of("preview"), 29, 80, 20).await?).await
+}
+
+/// One case of `a_provider_of_another_network_never_closes_the_gate`, on the
+/// network of `start`.
+async fn another_network(start: Start) -> Result {
     let target = start.target;
-    let (expected, other) = if start.profile.network == "mainnet" {
-        (764_824_073, 1)
-    } else {
-        (1, 764_824_073)
-    };
+    let (expected, other) = support::magics(&start.profile.network);
     let unchanged = |state: &dsa_store::follow::FollowState, context: &str| {
         assert!(state.serving, "{context}: {}", state.reason);
         assert_eq!(state.target.height, target, "{context}");
@@ -641,14 +634,7 @@ async fn a_provider_of_another_network_never_closes_the_gate() -> Result {
             conflict(path, chain, now)
         })
     };
-    let fake = Fake::with_chain(
-        Chain::from_generated(
-            &start.g,
-            dsa_service::epoch::stake_prefix(&start.profile.network),
-        ),
-        Some(hook),
-    )
-    .await;
+    let fake = Fake::with_chain(support::provided(&start.g, &start.profile), Some(hook)).await;
     let mut blocks = served(&start.g, target + K + 1);
     let keep = blocks.len() - 2;
     let branch = generate::branch(&blocks[keep..], 77);
@@ -731,10 +717,7 @@ async fn a_missing_target_is_retried_and_only_another_hash_twice_closes_the_gate
         &["other", "missing"],
     ] {
         let fake = Fake::with_chain(
-            Chain::from_generated(
-                &start.g,
-                dsa_service::epoch::stake_prefix(&start.profile.network),
-            ),
+            support::provided(&start.g, &start.profile),
             Some(scripted_target(target, script)),
         )
         .await;
@@ -765,10 +748,7 @@ async fn a_missing_target_is_retried_and_only_another_hash_twice_closes_the_gate
     }
     // A missing answer, then another hash on two reads a minute apart.
     let fake = Fake::with_chain(
-        Chain::from_generated(
-            &start.g,
-            dsa_service::epoch::stake_prefix(&start.profile.network),
-        ),
+        support::provided(&start.g, &start.profile),
         Some(scripted_target(target, &["missing", "other", "other"])),
     )
     .await;
@@ -1140,14 +1120,7 @@ async fn one_missing_epoch(start: &Start) -> Result<u32> {
 /// tip: the follower starts at the tip, and the target's epoch has ended for
 /// the provider (an epoch holds at most k blocks).
 async fn at_the_tip(start: &Start, hook: Option<Hook>) -> Fake {
-    let fake = Fake::with_chain(
-        Chain::from_generated(
-            &start.g,
-            dsa_service::epoch::stake_prefix(&start.profile.network),
-        ),
-        hook,
-    )
-    .await;
+    let fake = Fake::with_chain(support::provided(&start.g, &start.profile), hook).await;
     fake.serve(served(&start.g, start.target + K));
     fake
 }
@@ -1684,14 +1657,7 @@ async fn at_the_tip_one_request_per_poll_and_one_page_per_block() -> Result {
             None
         })
     };
-    let fake = Fake::with_chain(
-        Chain::from_generated(
-            &start.g,
-            dsa_service::epoch::stake_prefix(&start.profile.network),
-        ),
-        Some(hook),
-    )
-    .await;
+    let fake = Fake::with_chain(support::provided(&start.g, &start.profile), Some(hook)).await;
     fake.serve(served(&start.g, start.target + K));
     let began = Instant::now();
     let simulated = fake.clock.now();

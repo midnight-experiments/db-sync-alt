@@ -229,7 +229,8 @@ async fn following_equals_a_conversion_of_the_full_history() -> Result {
 }
 
 /// Advances one block at a time until the next `blocks` blocks start a new
-/// epoch and hold rows, so that one update exercises every statement.
+/// epoch and hold rows of every kind a block writes (outputs, tokens, spends
+/// and datums), so that one update exercises every statement.
 async fn rich_position(setup: &mut Setup, blocks: u32) -> Result {
     loop {
         let f = &setup.follower;
@@ -242,7 +243,17 @@ async fn rich_position(setup: &mut Setup, blocks: u32) -> Result {
             .filter(|height| !setup.g.block(*height).unwrap().transactions.is_empty())
             .count();
         if epochs.len() > 1 && busy as u32 >= blocks - 1 {
-            return Ok(());
+            let built = build(&f.store, &setup.profile, &setup.g, next..=last).await?;
+            let held = |rows: fn(&dsa_chain::block::Rows) -> bool| {
+                built.blocks.iter().any(|block| rows(&block.rows))
+            };
+            if held(|rows| !rows.tx_out.is_empty())
+                && held(|rows| !rows.ma_tx_out.is_empty())
+                && held(|rows| !rows.tx_in.is_empty())
+                && held(|rows| !rows.datum.is_empty())
+            {
+                return Ok(());
+            }
         }
         if last >= setup.last_target {
             return Err("no epoch boundary with busy blocks".into());

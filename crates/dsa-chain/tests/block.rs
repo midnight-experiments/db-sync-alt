@@ -11,7 +11,7 @@ use dsa_chain::{
     },
     datum, ids,
     observation::{Shape, Source},
-    profiles::Profile,
+    profiles::{Profile, networks},
     transaction::{self, Asset, Outpoint, Transaction},
 };
 use dsa_testkit::tx::{
@@ -1079,12 +1079,12 @@ fn supply(profile: &Profile, held: &BTreeMap<Outpoint, Held>) -> BTreeMap<String
 }
 
 #[test]
-fn generated_chains_conserve_tokens_and_track_supply_on_both_profiles() {
+fn generated_chains_conserve_tokens_and_track_supply_on_every_profile() {
     let (mut blocks, mut transactions, mut invalid_count) = (0, 0, 0);
     let (mut burns_to_zero, mut same_block_spends) = (0, 0);
     let mut coverage = [0usize; 6];
     let mut faults = [0usize; 5];
-    for network in ["mainnet", "preprod"] {
+    for network in networks() {
         let profile = Profile::load(network).unwrap();
         let selection = Selection::new(&profile);
         let mapping = profile.addresses.mapping.clone();
@@ -1405,7 +1405,7 @@ fn generated_chains_conserve_tokens_and_track_supply_on_both_profiles() {
         "generated_model blocks={blocks} transactions={transactions} counts={coverage:?} invalid={invalid_count} burns_to_zero={burns_to_zero} same_block_spends={same_block_spends} faults={faults:?}"
     );
     assert!(invalid_count > 100 && burns_to_zero > 100 && same_block_spends > 1000);
-    assert_eq!(blocks, 2_048);
+    assert_eq!(blocks, 32 * 32 * networks().count());
     assert!(transactions > 6_000);
     assert!(coverage.iter().all(|count| *count > 100), "{coverage:?}");
     assert!(faults.iter().all(|count| *count > 0), "{faults:?}");

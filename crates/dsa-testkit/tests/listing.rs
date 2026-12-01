@@ -67,7 +67,7 @@ fn the_fake_renders_listings_with_the_backends_members() {
             flagged_rows: true,
         },
     );
-    let mut chain = Chain::from_generated(&g, "stake_test1");
+    let mut chain = Chain::from_generated(&g, "stake_test1", 1);
     let cnight = profile.assets.cnight.unit();
     let flagged = g
         .facts
@@ -304,7 +304,7 @@ fn the_fake_lists_as_the_backends_queries() {
                 flagged_rows: false,
             },
         );
-        let mut chain = Chain::from_generated(&g, "stake_test1");
+        let mut chain = Chain::from_generated(&g, "stake_test1", 1);
         let listed: Vec<String> = every(&mut chain, &format!("/assets/{cnight}/transactions"))
             .iter()
             .map(|row| row["tx_hash"].as_str().unwrap().to_owned())

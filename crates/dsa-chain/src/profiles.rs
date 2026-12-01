@@ -264,24 +264,40 @@ pub fn fixed_descriptor_ids(profile: &Profile) -> Vec<(String, i64)> {
     ids
 }
 
+/// The networks db-sync-alt serves: each name with its compiled profile and
+/// the Cardano network magic a provider's `/genesis` names for it. Every
+/// command selects its network from this table, by exact name.
+const NETWORKS: [(&str, &str, u32); 3] = [
+    (
+        "mainnet",
+        include_str!("../profiles/mainnet.json"),
+        764_824_073,
+    ),
+    ("preprod", include_str!("../profiles/preprod.json"), 1),
+    ("preview", include_str!("../profiles/preview.json"), 2),
+];
+
+/// The names of the networks db-sync-alt serves, in the order of the table.
+pub fn networks() -> impl Iterator<Item = &'static str> {
+    NETWORKS.iter().map(|(name, _, _)| *name)
+}
+
+fn network(name: &str) -> Option<&'static (&'static str, &'static str, u32)> {
+    NETWORKS.iter().find(|(known, _, _)| *known == name)
+}
+
 /// The Cardano network magic of a supported network, as a provider's
 /// `/genesis` names it.
-pub fn network_magic(network: &str) -> Option<u32> {
-    match network {
-        "mainnet" => Some(764_824_073),
-        "preprod" => Some(1),
-        _ => None,
-    }
+pub fn network_magic(name: &str) -> Option<u32> {
+    network(name).map(|(_, _, magic)| *magic)
 }
 
 impl Profile {
-    /// Only networks supported by the released service are selectable.
-    pub fn load(network: &str) -> Result<Self, ProfileError> {
-        let json = match network {
-            "mainnet" => include_str!("../profiles/mainnet.json"),
-            "preprod" => include_str!("../profiles/preprod.json"),
-            _ => return Err(ProfileError::UnsupportedNetwork(network.to_owned())),
-        };
+    /// The compiled profile of a network the table names; any other name is
+    /// refused.
+    pub fn load(name: &str) -> Result<Self, ProfileError> {
+        let (_, json, _) =
+            network(name).ok_or_else(|| ProfileError::UnsupportedNetwork(name.to_owned()))?;
         Ok(serde_json::from_str(json)?)
     }
 
@@ -311,55 +327,155 @@ impl Profile {
 mod tests {
     use super::*;
 
+    /// Each network of the table loads by its name the profile generated
+    /// from its own node files, with its own Cardano values.
     #[test]
-    fn supported_profiles_are_bound_to_node() {
-        for (network, start, index) in [("mainnet", 13_164_005, 1), ("preprod", 4_500_197, 4)] {
+    fn every_network_loads_its_own_profile() {
+        assert_eq!(
+            networks().collect::<Vec<_>>(),
+            ["mainnet", "preprod", "preview"]
+        );
+        for (network, k, epoch, first_epoch, first_slot, start, index) in [
+            (
+                "mainnet",
+                2160,
+                432_000_000,
+                1_596_059_091_000,
+                4_492_800,
+                13_164_005,
+                1,
+            ),
+            (
+                "preprod",
+                2160,
+                432_000_000,
+                1_655_769_600_000,
+                86_400,
+                4_500_197,
+                4,
+            ),
+            ("preview", 432, 86_400_000, 1_666_656_000_000, 0, 0, 0),
+        ] {
             let profile = Profile::load(network).unwrap();
             assert_eq!(profile.network, network);
             assert_eq!(profile.node_release, NODE_RELEASE);
             assert_eq!(profile.provenance.commit, NODE_COMMIT);
-            assert_eq!(profile.cardano.security_parameter, 2160);
-            assert_eq!(profile.cardano.active_slots_coefficient, 0.05);
-            assert_eq!(profile.cardano.block_stability_margin, 30);
-            assert_eq!(profile.start.block_number, start);
-            assert_eq!(profile.start.tx_index_in_block, index);
             assert_eq!(profile.provenance.files.len(), 10);
+            for path in profile.provenance.files.keys() {
+                assert!(
+                    path.starts_with(&format!("res/{network}/"))
+                        || path == "res/cfg/default.toml"
+                        || *path == format!("res/cfg/{network}.toml"),
+                    "{network}: {path}"
+                );
+            }
+            let cardano = &profile.cardano;
+            assert_eq!(cardano.security_parameter, k, "{network}");
+            assert_eq!(cardano.active_slots_coefficient, 0.05);
+            assert_eq!(cardano.block_stability_margin, 30);
+            assert_eq!(cardano.epoch_duration_millis, epoch, "{network}");
+            assert_eq!(
+                cardano.first_epoch_timestamp_millis, first_epoch,
+                "{network}"
+            );
+            assert_eq!(cardano.first_slot_number, first_slot, "{network}");
+            assert_eq!(cardano.slot_duration_millis, 1_000);
+            assert_eq!(profile.start.block_number, start, "{network}");
+            assert_eq!(profile.start.tx_index_in_block, index, "{network}");
             assert_eq!(profile.hash().unwrap().len(), 64);
             let mut changed = profile.clone();
             changed.cardano.block_stability_margin += 1;
             assert_ne!(profile.hash().unwrap(), changed.hash().unwrap());
         }
+        let preview = Profile::load("preview").unwrap();
+        assert_eq!(preview.cardano.first_epoch_number, 0);
+        assert_eq!(preview.start.block_hash, "0".repeat(64));
+        assert_eq!(preview.start.block_timestamp_millis, 0);
+    }
+
+    /// A network is selected by its exact name; nothing else loads.
+    #[test]
+    fn unknown_networks_are_refused() {
+        for network in ["", "Mainnet", "PREVIEW", "testnet", "preview ", "other"] {
+            assert!(
+                matches!(
+                    Profile::load(network),
+                    Err(ProfileError::UnsupportedNetwork(ref name)) if name == network
+                ),
+                "{network:?}"
+            );
+            assert_eq!(network_magic(network), None, "{network:?}");
+        }
     }
 
     #[test]
-    fn each_supported_network_has_its_magic() {
+    fn each_network_has_its_magic() {
         assert_eq!(network_magic("mainnet"), Some(764_824_073));
         assert_eq!(network_magic("preprod"), Some(1));
-        assert_eq!(network_magic("preview"), None);
+        assert_eq!(network_magic("preview"), Some(2));
+        for network in networks() {
+            assert!(network_magic(network).is_some(), "{network}");
+        }
     }
 
     /// The profile hash is bound into every database and snapshot file; the
     /// typed roles must serialise exactly as the generated JSON did.
     #[test]
     fn profile_hashes_are_pinned() {
-        let preview: Profile =
-            serde_json::from_str(include_str!("../profiles/preview.json")).unwrap();
-        for (profile, hash) in [
+        for (network, hash) in [
             (
-                Profile::load("mainnet").unwrap(),
+                "mainnet",
                 "05dd2c46edf6f188f1a9ff45cdd97dcfab937f5ff6352fd71c3adcae3057925a",
             ),
             (
-                Profile::load("preprod").unwrap(),
+                "preprod",
                 "d17155cf527bf7e7db83f9815b3a5eb4aa4d554877c75e0d2706781a3e4170d8",
             ),
             (
-                preview,
+                "preview",
                 "83f053464e3edd337877e984fa7aed4e9aff701282093023ff00442530eacb52",
             ),
         ] {
-            assert_eq!(profile.hash().unwrap(), hash, "{}", profile.network);
+            assert_eq!(
+                Profile::load(network).unwrap().hash().unwrap(),
+                hash,
+                "{network}"
+            );
         }
+    }
+
+    /// Preview has no descriptor IDs of a converted database or a published
+    /// file to keep: its fixed units are numbered in bytewise order, each
+    /// unit once.
+    #[test]
+    fn preview_descriptor_ids_are_bytewise() {
+        let profile = Profile::load("preview").unwrap();
+        assert_eq!(
+            fixed_descriptor_ids(&profile),
+            [
+                (
+                    "24dccfce2576ae6fa7149bc485850656ae6faf9f4158891316773a78",
+                    1
+                ),
+                (
+                    "57827ae51eed76cef38c99bd2f97cdf0055ef714d6c9bdf3078a1b9f",
+                    2
+                ),
+                (
+                    "7e69087d98fac5869eac14e13dfb6f98228c41e638aa2a59d1f85e9c",
+                    3
+                ),
+                (
+                    "895f09b002941417f53e28c7a4f1a7e4d90ac2afa1da0ba5c66f8ccb",
+                    4
+                ),
+                (
+                    "d2dbff622e509dda256fedbd31ef6e9fd98ed49ad91d5c0e07f68af1",
+                    5
+                ),
+            ]
+            .map(|(unit, id)| (unit.to_owned(), id))
+        );
     }
 
     #[test]
@@ -406,20 +522,5 @@ mod tests {
         assert_eq!(profile.assets.bridge.name, "4e49474854");
         assert_eq!(profile.assets.bridge.policy, profile.assets.ics.policy);
         assert_ne!(profile.assets.bridge.unit(), profile.assets.ics.unit());
-    }
-
-    #[test]
-    fn preview_is_generated_but_not_selectable() {
-        let preview: Profile =
-            serde_json::from_str(include_str!("../profiles/preview.json")).unwrap();
-        assert_eq!(preview.cardano.security_parameter, 432);
-        assert_eq!(preview.cardano.block_stability_margin, 30);
-        assert_eq!(preview.start.block_number, 0);
-        for network in ["preview", "", "Mainnet", "other"] {
-            assert!(matches!(
-                Profile::load(network),
-                Err(ProfileError::UnsupportedNetwork(_))
-            ));
-        }
     }
 }

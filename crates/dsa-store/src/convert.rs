@@ -29,7 +29,11 @@ use crate::{
     snapshot::Description,
     verify::{self, Checks, MARKERS, Position, ServingState, Verification},
 };
-use dsa_chain::{digest::root, keep::Bounds, profiles::Profile};
+use dsa_chain::{
+    digest::root,
+    keep::Bounds,
+    profiles::{Profile, networks},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -490,16 +494,20 @@ async fn old_enough(
     Ok(source.query_one("SELECT extract(epoch FROM (($2::text::timestamptz AT TIME ZONE 'UTC')-time)) >= $3::bigint FROM public.block WHERE id=$1", &[&i64::from(height), &target.time, &retention]).await?.get(0))
 }
 
+/// The evidence that the source holds the profile's network: its block at
+/// the profile's start cursor with the start hash (`pinned_start_header`,
+/// with that height), or else an output holding a policy that no other
+/// network's profile names (`positive_network_exclusive_policy`). A profile
+/// whose start is the chain's start (an all-zero hash) pins no block.
 pub(crate) async fn network_evidence(
     source: &Transaction<'_>,
     profile: &Profile,
     tip: u32,
 ) -> Result<(String, Option<u32>), Error> {
-    if profile.start.block_hash.bytes().all(|b| b == b'0') {
-        return Err(Error::Refusal("source_profile_has_no_positive_anchor"));
-    }
+    let chain_start = profile.start.block_hash.bytes().all(|b| b == b'0');
     let anchor = profile.start.block_number;
-    if anchor <= tip
+    if !chain_start
+        && anchor <= tip
         && source
             .query_opt(
                 "SELECT encode(hash,'hex') FROM public.block WHERE id=$1",
@@ -510,7 +518,8 @@ pub(crate) async fn network_evidence(
     {
         return Err(Error::Refusal("source_start_anchor_mismatch"));
     }
-    if anchor <= tip
+    if !chain_start
+        && anchor <= tip
         && source
             .query_opt(
                 "SELECT id FROM public.block WHERE id=$1",
@@ -523,14 +532,10 @@ pub(crate) async fn network_evidence(
     }
     // Compare policy IDs, not names: Preprod's bridge NIGHT name does not
     // distinguish it from Preview, whose cNIGHT policy is the same.
-    let known: Vec<Profile> = [
-        include_str!("../../dsa-chain/profiles/mainnet.json"),
-        include_str!("../../dsa-chain/profiles/preprod.json"),
-        include_str!("../../dsa-chain/profiles/preview.json"),
-    ]
-    .into_iter()
-    .map(serde_json::from_str)
-    .collect::<Result<_, _>>()?;
+    let known: Vec<Profile> = networks()
+        .map(Profile::load)
+        .collect::<Result<_, _>>()
+        .map_err(|_| Error::Refusal("invalid_keep_profile"))?;
     let policies = profile
         .assets
         .iter()

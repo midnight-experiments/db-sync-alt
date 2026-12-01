@@ -9,7 +9,7 @@ here.
 | --- | --- |
 | provider | The Blockfrost API of the network. db-sync-alt reads Cardano blocks from it with a key you give it ([provider](provider.md)). |
 | tip | The newest Cardano block the provider reports. |
-| k | Cardano's security parameter: 2,160 blocks on Mainnet and Preprod. A block k blocks below the tip is final. |
+| k | Cardano's security parameter: 2,160 blocks on Mainnet and Preprod, 432 on Preview. A block k blocks below the tip is final. |
 | target | The newest block whose events are served: the tip minus k. The database stores the headers of the k blocks above the target too, because the node computes its stable block as the newest block minus k. |
 | relevant | An output at an address of the [profile](#profile), or holding one of its assets; a spend of such an output; a mint of a profile asset. |
 | event | A relevant output, spend or mint, with its transaction and block header. |

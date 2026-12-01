@@ -36,7 +36,7 @@ struct DatabaseArguments {
     /// PostgreSQL connection string. Read the password from --password-file.
     #[arg(long, env = "DSA_DATABASE", hide_env_values = true)]
     database: String,
-    /// The network: mainnet or preprod.
+    /// The network: mainnet, preprod or preview.
     #[arg(long, env = "DSA_NETWORK")]
     network: String,
     /// A file holding the database password.
@@ -72,6 +72,7 @@ struct CompareArguments {
     a_capture: Option<PathBuf>,
     #[arg(long)]
     b: String,
+    /// The network: mainnet, preprod or preview.
     #[arg(long)]
     network: String,
     /// JSON positions file; auto generates them from side A at --horizon-block.
@@ -112,6 +113,7 @@ enum Command {
     Compare(CompareArguments),
     /// Print a supported network's node profile.
     Profile {
+        /// The network: mainnet, preprod or preview.
         #[arg(long)]
         network: String,
     },
@@ -814,6 +816,13 @@ mod tests {
             let refused = connection(&DATABASE, text, password, root).err().unwrap();
             assert_eq!((refused.error, refused.flag), (error, flag), "{text}");
         }
-        assert_eq!(profile("preview").err().unwrap().flag, "--network");
+        for network in dsa_chain::profiles::networks() {
+            assert_eq!(profile(network).unwrap().network, network);
+        }
+        let refused = profile("testnet").err().unwrap();
+        assert_eq!(
+            (refused.error, refused.flag),
+            ("unsupported_network", "--network")
+        );
     }
 }

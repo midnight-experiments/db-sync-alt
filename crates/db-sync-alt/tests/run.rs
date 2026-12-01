@@ -78,14 +78,7 @@ impl World {
     async fn new(seed: u64, blocks: u32) -> Result<Self> {
         let start = Start::new(seed, blocks, 20).await?;
         let clock = Scaled::new(NOON, RATE);
-        let fake = Fake::start(
-            Chain::from_generated(
-                &start.g,
-                dsa_service::epoch::stake_prefix(&start.profile.network),
-            ),
-            clock.clone(),
-        )
-        .await;
+        let fake = Fake::start(chains::provided(&start.g, &start.profile), clock.clone()).await;
         let host = match &start.database.config.get_hosts()[0] {
             tokio_postgres::config::Host::Tcp(host) => host.clone(),
             tokio_postgres::config::Host::Unix(path) => path.display().to_string(),
@@ -832,7 +825,7 @@ async fn the_service_rebuilds_an_index_and_keeps_its_daily_files() -> Result {
     ]
     .map(str::to_owned);
     let child = Child::start(
-        &run_arguments(&p.converted, "preprod", &fake, &extra),
+        &run_arguments(&p.converted, store_network().as_str(), &fake, &extra),
         &key_environment(&fake),
     );
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -878,7 +871,7 @@ async fn the_service_rebuilds_an_index_and_keeps_its_daily_files() -> Result {
         .unwrap()
         .to_owned();
     assert_eq!(
-        daily_files(files.path(), "preprod"),
+        daily_files(files.path(), store_network().as_str()),
         std::collections::BTreeSet::from([file])
     );
     drop(owner);
@@ -936,8 +929,16 @@ async fn lasting_conditions_end_the_service() -> Result {
     world.start.cleanup().await
 }
 
-/// A converted Preprod store (k = 2,160) on a generated chain with `blocks`
-/// final blocks after its target, and that store written to a snapshot file.
+/// The network of the [`Preprod`] stores: Preprod unless `DSA_TEST_NETWORK`
+/// names another.
+fn store_network() -> String {
+    common::fixtures::network_or("preprod")
+}
+
+/// A converted store with its network's real k (Preprod's 2,160 unless
+/// `DSA_TEST_NETWORK` names another network) on a generated chain with
+/// `blocks` final blocks after its target, and that store written to a
+/// snapshot file.
 struct Preprod {
     profile: Profile,
     g: Generated,
@@ -950,7 +951,7 @@ struct Preprod {
 
 impl Preprod {
     async fn new(seed: u64, first: u32, blocks: u32, bulky: bool) -> Result<Self> {
-        let profile = Profile::load("preprod")?;
+        let profile = Profile::load(&store_network())?;
         let k = profile.cardano.security_parameter;
         let t0 = first + 19;
         let mut g = chain(
@@ -1016,7 +1017,7 @@ impl Preprod {
 
     async fn fake(&self, through: u32) -> Fake {
         let fake = Fake::start(
-            Chain::from_generated(&self.g, dsa_service::epoch::stake_prefix("preprod")),
+            chains::provided(&self.g, &self.profile),
             Arc::new(dsa_provider::SystemClock),
         )
         .await;
@@ -1191,7 +1192,7 @@ async fn the_service_restores_catches_up_stops_and_restarts() -> Result {
         "--expect-content-digest".to_owned(),
         p.digest.clone(),
     ];
-    let arguments = run_arguments(&database, "preprod", &fake, &extra);
+    let arguments = run_arguments(&database, store_network().as_str(), &fake, &extra);
     let mut bodies = Vec::new();
     let mut all_lines = Vec::new();
     let mut outputs = Vec::new();
@@ -1324,7 +1325,7 @@ async fn the_service_restores_catches_up_stops_and_restarts() -> Result {
             "--database",
             &database.dsn(false),
             "--network",
-            "preprod",
+            store_network().as_str(),
             "--reader",
             &database.reader,
         ])
@@ -1406,7 +1407,7 @@ async fn a_restart_of_a_mainnet_size_store_follows_within_60_seconds() -> Result
         .get(0);
     drop(store);
     let fake = p.fake(p.t0 + k).await;
-    let arguments = run_arguments(database, "preprod", &fake, &[]);
+    let arguments = run_arguments(database, store_network().as_str(), &fake, &[]);
     let mut starts = Vec::new();
     for _ in 0..2 {
         let began = Instant::now();
@@ -1476,7 +1477,7 @@ async fn a_missing_snapshot_file_matters_only_for_a_restore() -> Result {
         p.digest.clone(),
     ];
     let child = Child::start(
-        &run_arguments(&p.converted, "preprod", &fake, &extra),
+        &run_arguments(&p.converted, store_network().as_str(), &fake, &extra),
         &key_environment(&fake),
     );
     let address = child.address().await;
@@ -1503,7 +1504,7 @@ async fn a_missing_snapshot_file_matters_only_for_a_restore() -> Result {
     );
     let empty = Database::new().await?;
     let child = Child::start(
-        &run_arguments(&empty, "preprod", &fake, &extra),
+        &run_arguments(&empty, store_network().as_str(), &fake, &extra),
         &key_environment(&fake),
     );
     let (code, _, lines) = tokio::time::timeout(Duration::from_secs(60), child.finish())
@@ -1532,7 +1533,7 @@ async fn the_first_document_after_the_start_reads_the_prepared_database() -> Res
     let database = Database::new().await?;
     let extra = vec!["--snapshot".to_owned(), p.file()];
     let child = Child::start(
-        &run_arguments(&database, "preprod", &fake, &extra),
+        &run_arguments(&database, store_network().as_str(), &fake, &extra),
         &key_environment(&fake),
     );
     let address = child.address().await;
@@ -1573,9 +1574,12 @@ async fn the_first_document_after_the_start_reads_the_prepared_database() -> Res
 /// variable; its output.
 async fn command(database: &Database, arguments: &[&str]) -> Result<std::process::Output> {
     let mut process = tokio::process::Command::new(env!("CARGO_BIN_EXE_db-sync-alt"));
-    process
-        .args(arguments)
-        .args(["--database", &database.dsn(false), "--network", "preprod"]);
+    process.args(arguments).args([
+        "--database",
+        &database.dsn(false),
+        "--network",
+        store_network().as_str(),
+    ]);
     for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("DSA_")) {
         process.env_remove(name);
     }
@@ -1613,7 +1617,7 @@ async fn run_completes_a_restore_interrupted_between_its_commits() -> Result {
         "--database",
         &database.dsn(false),
         "--network",
-        "preprod",
+        store_network().as_str(),
         "--file",
         &p.file(),
     ]);
@@ -1651,7 +1655,7 @@ async fn run_completes_a_restore_interrupted_between_its_commits() -> Result {
         p.digest.clone(),
     ];
     let child = Child::start(
-        &run_arguments(&database, "preprod", &fake, &extra),
+        &run_arguments(&database, store_network().as_str(), &fake, &extra),
         &key_environment(&fake),
     );
     let address = child.address().await;
@@ -1719,7 +1723,7 @@ async fn a_stop_during_a_long_statement_is_forced_after_the_grace() -> Result {
     let fake = p.fake(p.t0 + k).await;
     let database = &p.converted;
     let extra = ["--poll-interval-seconds", "1"].map(str::to_owned);
-    let arguments = run_arguments(database, "preprod", &fake, &extra);
+    let arguments = run_arguments(database, store_network().as_str(), &fake, &extra);
     let (mut bodies, mut states) = (Vec::new(), std::collections::BTreeSet::new());
     let child = Child::start(&arguments, &key_environment(&fake));
     let address = child.address().await;
@@ -1823,7 +1827,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     let closed = TcpListener::bind("127.0.0.1:0").await?;
     let unused = closed.local_addr()?.port();
     drop(closed);
-    let mut unreachable = run_arguments(database, "preprod", &fake, &[]);
+    let mut unreachable = run_arguments(database, store_network().as_str(), &fake, &[]);
     unreachable[2] =
         format!("host=127.0.0.1 port={unused} user=nobody dbname=nowhere sslmode=disable");
     unreachable.extend(["--database-fatal-after-seconds".to_owned(), "60".to_owned()]);
@@ -1834,7 +1838,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     // On a database of its own, restored at its first start: it holds the
     // writer lock while it waits.
     let other = Database::new().await?;
-    let mut failing_arguments = run_arguments(&other, "preprod", &failing, &[]);
+    let mut failing_arguments = run_arguments(&other, store_network().as_str(), &failing, &[]);
     failing_arguments.extend(
         [
             "--database-fatal-after-seconds",
@@ -1852,7 +1856,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     let mut holder = Store::connect(busy.config.clone(), None).await?;
     holder.lock_writer().await.map_err(named)?;
     let second = Child::start(
-        &run_arguments(&busy, "preprod", &fake, &[]),
+        &run_arguments(&busy, store_network().as_str(), &fake, &[]),
         &key_environment(&fake),
     );
     let second_address = second.address().await;
@@ -1886,7 +1890,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     let (code, lines) = quick(
         run_arguments(
             database,
-            "preprod",
+            store_network().as_str(),
             &fake,
             &["--snapshot-keep".to_owned(), "0".to_owned()],
         ),
@@ -1902,7 +1906,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     );
     let mut environment = key_environment(&fake);
     environment.push(("DSA_MAX_IN_FLIGHT", String::new()));
-    let mut without = run_arguments(database, "preprod", &fake, &[]);
+    let mut without = run_arguments(database, store_network().as_str(), &fake, &[]);
     let at = without
         .iter()
         .position(|item| item == "--max-in-flight")
@@ -1919,7 +1923,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     let rejecting = p.fake(p.t0 + k).await;
     rejecting.set_hook(Some(Arc::new(|_, _, _| Some(Behavior::status(403)))));
     let (code, lines) = quick(
-        run_arguments(database, "preprod", &rejecting, &[]),
+        run_arguments(database, store_network().as_str(), &rejecting, &[]),
         key_environment(&rejecting),
     )
     .await;
@@ -1928,7 +1932,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     // A retention other than the stored one, then changed on purpose.
     let retention = vec!["--retention-seconds".to_owned(), "172800".to_owned()];
     let (code, lines) = quick(
-        run_arguments(database, "preprod", &fake, &retention),
+        run_arguments(database, store_network().as_str(), &fake, &retention),
         key_environment(&fake),
     )
     .await;
@@ -1945,7 +1949,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     let mut changed = retention.clone();
     changed.push("--change-retention".to_owned());
     let child = Child::start(
-        &run_arguments(database, "preprod", &fake, &changed),
+        &run_arguments(database, store_network().as_str(), &fake, &changed),
         &key_environment(&fake),
     );
     let address = child.address().await;
@@ -1986,7 +1990,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
         ))
         .await?;
     let (code, lines) = quick(
-        run_arguments(database, "preprod", &fake, &[]),
+        run_arguments(database, store_network().as_str(), &fake, &[]),
         key_environment(&fake),
     )
     .await;
@@ -2001,7 +2005,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
     // An empty database without --snapshot.
     let empty = Database::new().await?;
     let (code, lines) = quick(
-        run_arguments(&empty, "preprod", &fake, &[]),
+        run_arguments(&empty, store_network().as_str(), &fake, &[]),
         key_environment(&fake),
     )
     .await;
@@ -2016,7 +2020,7 @@ async fn fatal_conditions_end_the_service_with_their_status() -> Result {
         .map_err(named)?;
     drop(store);
     let (code, lines) = quick(
-        run_arguments(database, "preprod", &fake, &[]),
+        run_arguments(database, store_network().as_str(), &fake, &[]),
         key_environment(&fake),
     )
     .await;

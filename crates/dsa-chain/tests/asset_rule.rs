@@ -1,17 +1,13 @@
 use dsa_chain::{
     assets::{AssetRule, RULE_VERSION, fixed_units},
-    profiles::Profile,
+    profiles::{Profile, networks},
 };
 
 #[test]
 fn configured_full_units_and_all_governance_names_are_retained() {
     assert_eq!(RULE_VERSION, 2);
-    for network in ["mainnet", "preprod", "preview"] {
-        let profile = if network == "preview" {
-            serde_json::from_str(include_str!("../profiles/preview.json")).unwrap()
-        } else {
-            Profile::load(network).unwrap()
-        };
+    for network in networks() {
+        let profile = Profile::load(network).unwrap();
         let rule = AssetRule::from_profile(&profile);
         for asset in [
             &profile.assets.cnight,
