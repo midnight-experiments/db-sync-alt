@@ -7,7 +7,7 @@ What db-sync-alt 0.6.0 works with. Anything else is refused or unsupported.
 | Midnight node | 2.1.101 | The SQL catalogue is extracted from the node's sources at tag `node-2.1.101` (commit `86774edf8cc76345a5c3a4221f3fe80c094b1c33`), kept unchanged under `reference/`. The keep rule (version 2) is derived from these queries. Another release works only if it sends the same queries and reads the same addresses and assets. |
 | PostgreSQL | 17 or newer | Provided by you ([PostgreSQL](postgresql.md)). Tested on 17, 18 and 19. Every connection checks the version; a server older than 17 is refused (`postgresql_17_or_newer_required`). The node connects over TLS only. |
 | PostgreSQL client tools | none | Restore and snapshot need no `psql`, `pg_dump` or `pg_restore`. |
-| Cardano networks | Mainnet, Preprod | `--network mainnet` or `--network preprod`. Other names are refused (`unsupported_network`). |
+| Cardano networks | Mainnet, Preprod, Preview | `--network mainnet`, `--network preprod` or `--network preview`. Other names are refused (`unsupported_network`). |
 | Provider | Blockfrost API v0 of the network | One key file. See [provider](provider.md). |
 | Operating system | Linux x86-64 with glibc 2.39 or newer | The release binary is built on Ubuntu 24.04. The image is based on Debian 12 (distroless) and runs as user 65532. |
 | Database format | 1 | Stored in the database (`identity.database_format`); another format is refused (`unsupported_database_format`). |
@@ -40,17 +40,24 @@ generated from the configuration files of Midnight node 2.1.101.
 `db-sync-alt profile --network mainnet` prints the whole profile: the
 addresses and asset units the node watches and where each value comes from.
 
-| | Mainnet | Preprod |
-| --- | --- | --- |
-| Security parameter k | 2,160 | 2,160 |
-| The node's block stability margin | 30 | 30 |
-| First block the node reads (block : transaction index) | 13,164,005 : 1 | 4,500,197 : 4 |
-| Provider URL (`--provider-url` default) | `https://cardano-mainnet.blockfrost.io/api/v0` | `https://cardano-preprod.blockfrost.io/api/v0` |
-| `/health` lag limit (`--health-max-lag-blocks` default) | 9 | 9 |
+| | Mainnet | Preprod | Preview |
+| --- | --- | --- | --- |
+| Security parameter k | 2,160 | 2,160 | 432 |
+| Epoch length | 5 days | 5 days | 1 day |
+| Network magic of the provider's `/genesis` | 764824073 | 1 | 2 |
+| The node's block stability margin | 30 | 30 | 30 |
+| First block the node reads (block : transaction index) | 13,164,005 : 1 | 4,500,197 : 4 | 0 : 0 |
+| Provider URL (`--provider-url` default) | `https://cardano-mainnet.blockfrost.io/api/v0` | `https://cardano-preprod.blockfrost.io/api/v0` | `https://cardano-preview.blockfrost.io/api/v0` |
+| `/health` lag limit (`--health-max-lag-blocks` default) | 9 | 9 | 9 |
 
 On Preprod the cNIGHT unit, which the ICS and reserve inputs also use, has an
 empty asset name; the bridge unit is the same policy with the asset name
-`NIGHT`. Both are served.
+`NIGHT`. Both are served. On Preview the cNIGHT unit, with an empty asset
+name, is also the ICS, reserve and bridge unit.
+
+Preview's first block is the start of its chain, so no Preview snapshot file
+or full-history source predates it; a first Preview database is built from
+the provider with `rebuild` ([rebuild](rebuild.md)).
 
 A database records its network, its profile's hash and the keep-rule version
 when it is created or restored. A binary with another profile or keep rule

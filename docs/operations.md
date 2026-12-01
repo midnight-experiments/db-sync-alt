@@ -159,7 +159,7 @@ composed. Times are Unix seconds unless stated. A position (`provider_head`,
 | Field | Meaning |
 | --- | --- |
 | `service_version` | The version of db-sync-alt. |
-| `network` | `mainnet` or `preprod`. |
+| `network` | `mainnet`, `preprod` or `preview`. |
 | `node_release` | The Midnight node release the keep rule is bound to: `2.1.101`. |
 | `database_format` | The database format this version reads: `1`. |
 | `keep_rule_version` | The keep rule's version: `2`. |

@@ -62,7 +62,7 @@ services:
     security_opt: [no-new-privileges:true]
     tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
     environment:
-      DSA_NETWORK: ${DSA_NETWORK:?set DSA_NETWORK (mainnet or preprod) in the env file}
+      DSA_NETWORK: ${DSA_NETWORK:?set DSA_NETWORK (mainnet, preprod or preview) in the env file}
       DSA_DATABASE: host=postgres port=5432 dbname=db_sync_alt user=db_sync_alt_owner
       DSA_PASSWORD_FILE: /run/secrets/owner.password
       DSA_TLS_ROOT_CERT: /run/secrets/root-ca.crt

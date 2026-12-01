@@ -20,7 +20,7 @@ older than the horizon:
   block by its own check: it stalls instead of following a wrong chain.
 - A bridge checkpoint below the horizon, given as a block number, makes the
   node's bridge query read only from the horizon on. The bridge checkpoint is
-  not set on Mainnet or Preprod.
+  not set on Mainnet, Preprod or Preview.
 
 There is no full-history mode. Whoever needs history runs cardano-db-sync.
 
@@ -91,10 +91,10 @@ A database built with `rebuild` ([rebuild](rebuild.md#limits)):
 
 ## Networks and node release
 
-Mainnet and Preprod only. The keep rule and the profiles are bound to Midnight
-node 2.1.101's queries and configuration; another node release works only if
-it sends the same queries and reads the same addresses and assets
-([compatibility](compatibility.md)).
+Mainnet, Preprod and Preview only. The keep rule and the profiles are bound
+to Midnight node 2.1.101's queries and configuration; another node release
+works only if it sends the same queries and reads the same addresses and
+assets ([compatibility](compatibility.md)).
 
 ## One provider
 

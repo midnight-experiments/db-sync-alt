@@ -401,5 +401,5 @@ the key.
   it, so its IDs for them can differ from a build's; the node looks up only
   the fixed units' IDs and uses the others to join rows. None was found on
   Mainnet and Preprod.
-- **Networks.** Mainnet and Preprod only, as for every command
+- **Networks.** Mainnet, Preprod and Preview, as for every command
   ([limitations](limitations.md#networks-and-node-release)).

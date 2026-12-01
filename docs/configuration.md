@@ -26,7 +26,7 @@ command: each flag, its variable and its default.
 | Flag | Variable | Default | Meaning |
 | --- | --- | --- | --- |
 | `--database` | `DSA_DATABASE` | required | PostgreSQL connection string, as `key=value` pairs (`host=db.example port=5432 dbname=db_sync_alt user=db_sync_alt_owner`) or as a URI (`postgresql://db_sync_alt_owner@db.example:5432/db_sync_alt`). It must not hold a password. |
-| `--network` | `DSA_NETWORK` | required | `mainnet` or `preprod`. The database must belong to this network. |
+| `--network` | `DSA_NETWORK` | required | `mainnet`, `preprod` or `preview`. The database must belong to this network. |
 | `--password-file` | `DSA_PASSWORD_FILE` | none | A file holding the login's password on one line; a final line break is ignored. |
 | `--tls-root-cert` | `DSA_TLS_ROOT_CERT` | none | PEM certificates of the authorities that signed the server's certificate. With it, the connection uses TLS and checks the certificate and the host name in `--database`. |
 | `--statement-timeout-seconds` | `DSA_STATEMENT_TIMEOUT_SECONDS` | PostgreSQL's setting | `statement_timeout` of this connection, 1 to 86,400 seconds. |
@@ -44,7 +44,7 @@ server on the same host; `--tls-root-cert` is then refused.
 
 | Flag | Variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `--provider-url` | `DSA_PROVIDER_URL` | Blockfrost for `--network` | The provider's base URL: `https://cardano-mainnet.blockfrost.io/api/v0` or `https://cardano-preprod.blockfrost.io/api/v0` unless given. The provider must serve `--network`: the network magic of its `/genesis` is checked, and another one ends `run` or `rebuild` with exit status 1 (`provider_network_mismatch`). |
+| `--provider-url` | `DSA_PROVIDER_URL` | Blockfrost for `--network` | The provider's base URL: `https://cardano-mainnet.blockfrost.io/api/v0`, `https://cardano-preprod.blockfrost.io/api/v0` or `https://cardano-preview.blockfrost.io/api/v0` unless given. The provider must serve `--network`: the network magic of its `/genesis` is checked, and another one ends `run` or `rebuild` with exit status 1 (`provider_network_mismatch`). |
 | `--provider-key-file` | `DSA_PROVIDER_KEY_FILE` | required | A file holding the provider key. |
 | `--provider-root-cert` | `DSA_PROVIDER_ROOT_CERT` | none | PEM certificates trusted for the provider in addition to the public authorities. |
 | `--requests-per-second` | `DSA_REQUESTS_PER_SECOND` | `8` | Requests sent per second at most; above 0 and at most 10. |
@@ -170,7 +170,7 @@ Runs the node's queries against two databases and reports every difference
 | --- | --- | --- | --- |
 | `--a` | — | required | Connection string of side A, as a reader login. |
 | `--b` | — | required | Connection string of side B, as a reader login. |
-| `--network` | — | required | `mainnet` or `preprod`. |
+| `--network` | — | required | `mainnet`, `preprod` or `preview`. |
 | `--positions` | — | `auto` | A JSON file of cursor and reference positions, or `auto`: positions across the window of `--horizon-block`. |
 | `--horizon-block` | — | none | The horizon of the positions. |
 | `--max-pairs` | — | `500` | Position pairs of the uniform sample, 1 to 5,000. |
@@ -191,7 +191,7 @@ Prints the network profile compiled into the binary ([glossary](glossary.md#prof
 
 | Flag | Variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `--network` | — | required | `mainnet` or `preprod`. |
+| `--network` | — | required | `mainnet`, `preprod` or `preview`. |
 
 ## `health`
 

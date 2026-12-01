@@ -18,7 +18,7 @@ CARDANO_SECURITY_PARAMETER=2160
 | Database | db-sync-alt's database (`db_sync_alt` in the examples). |
 | User and password | The reader login and its password, never the owner login db-sync-alt runs as. |
 | `SSL_ROOT_CERT` | The certificate authority of the server's certificate. Midnight node 2.1.101 connects only over TLS and refuses a server without it; `ALLOW_NON_SSL` has no effect. With `SSL_ROOT_CERT` the node checks the certificate and the host name ([TLS](postgresql.md#tls)). |
-| `CARDANO_SECURITY_PARAMETER` | k of the network: 2160 on Mainnet and Preprod. |
+| `CARDANO_SECURITY_PARAMETER` | k of the network: 2160 on Mainnet and Preprod, 432 on Preview. |
 
 With the [Compose deployment](../deploy/README.md#5-connect-a-midnight-node)
 PostgreSQL is not published on the host: the node joins the deployment's
