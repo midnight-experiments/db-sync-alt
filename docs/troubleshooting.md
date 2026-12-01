@@ -210,6 +210,7 @@ file into a new database. The faults include:
 | `unspent_count_mismatch` | The count of unspent outputs at a profile address differs from a recount. |
 | `header_gap` | A header between the horizon and the tip is missing. |
 | `missing_supply` | A fixed-supply asset has no recorded supply. |
+| `fixed_descriptor_id_mismatch` | At a build's publication, a unit of the network's table of fixed descriptors holds another ID than the table's. |
 
 ## `rebuild`
 

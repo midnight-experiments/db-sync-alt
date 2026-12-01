@@ -46,10 +46,11 @@ flowchart LR
 
 | Program | Version | Memory | Disk |
 | --- | --- | --- | --- |
-| Mainnet db-sync-alt | 0.6.0 | 20 MiB + 222 MiB PostgreSQL | 1 GB |
+| Mainnet db-sync-alt | 0.6.1 | 20 MiB + 222 MiB PostgreSQL | 1 GB |
 | Mainnet Midnight node | 2.1.101 | 3.7 GiB | 436 GB |
-| Preprod db-sync-alt | 0.6.0 | 16 MiB + 49 MiB PostgreSQL | 0.1 GB |
+| Preprod db-sync-alt | 0.6.1 | 16 MiB + 49 MiB PostgreSQL | 0.1 GB |
 | Preprod Midnight node | 2.1.101 | 1.7 GiB | 394 GB |
+| Preview db-sync-alt | 0.6.1 | 16 MiB + 54 MiB PostgreSQL | 0.1 GB |
 
 Memory is without file cache. Disk is the PostgreSQL data directory with three
 daily snapshot files and, for the Midnight node, its archive database. More
@@ -57,6 +58,10 @@ figures: [database](docs/postgresql.md#size-and-connections),
 [snapshot files](docs/snapshots.md#what-a-file-contains),
 [provider requests](docs/provider.md#catching-up),
 [binary and image](deploy/README.md#the-image).
+
+The db-sync-alt rows are the service, `run`. A build from the provider,
+`rebuild`, needs more memory: give it at least 4 GiB on Mainnet
+([rebuild](docs/rebuild.md#memory)).
 
 ## Compared with the full stack
 
@@ -79,7 +84,7 @@ same in both stacks.
 The release binary for Linux x86-64 is built on Ubuntu 24.04:
 
 ```sh
-version=0.6.0
+version=0.6.1
 base=https://github.com/midnight-experiments/db-sync-alt/releases/download/v$version
 curl -fLO "$base/db-sync-alt-$version-linux-x86_64.tar.gz"
 curl -fLO "$base/SHA256SUMS"
@@ -90,7 +95,7 @@ db-sync-alt --version
 ```
 
 The archive also holds the license texts of everything the binary is built
-from. The image is `ghcr.io/midnight-experiments/db-sync-alt:0.6.0`; its
+from. The image is `ghcr.io/midnight-experiments/db-sync-alt:0.6.1`; its
 entry point is the binary and its default command is `run`. The Compose
 deployment runs it next to its own PostgreSQL server:
 [`deploy/README.md`](deploy/README.md).
