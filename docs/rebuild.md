@@ -352,6 +352,17 @@ Measured on Preprod:
   build was stopped once with SIGTERM and continued with the same command;
   its time is that of its two runs together.
 
+Measured on Preview: a build with the default positions and a retention of
+two days (`--retention-seconds 172800`), a window of 7,613 blocks (4,908,177
+to 4,915,789), at 3 requests a second, sent 18,150 requests in 1 h 45 min.
+`verify` passed and gave the content digest the build reported. Before the
+window it sent 11,462 requests in 1 h 4 min: about 4,960 for the full lists
+of the five profile addresses below H and the outputs of their transactions,
+most of them the mapping address's, about 4,990 in `validity` and about 1,180
+in `since`. The window and the stake distributions of five epochs took 6,688
+requests in 41 min. By family: `transactions` 9,592, `outputs` 4,927, `pools`
+3,009, `listings` 239, `headers` 203, `epochs` 94, `assets` 84, `genesis` 2.
+
 Measured on Mainnet: a build with the horizon and target of the Mainnet
 snapshot file of release 0.6.0 (14,130,822 and 14,247,629: 116,807 blocks,
 about 27.3 days), at 5 requests a second with 4 in flight, gave the file's
@@ -409,7 +420,8 @@ from `datums` to `base`, and held about 3.3 to 3.6 GiB through the window. In
 a container limited to 2 GiB the kernel killed it as it entered `datums`,
 without an error line, after 22 h 27 min and 382,588 requests; the same
 command, given more memory, continued from what the build had stored. Give a
-Mainnet build at least 4 GiB. The figures of the README are those of the
+Mainnet build at least 4 GiB. On Preview, the build above reached at most
+38.3 MiB of resident memory. The figures of the README are those of the
 service, `run`.
 
 ## Limits

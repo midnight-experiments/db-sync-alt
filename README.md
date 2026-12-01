@@ -50,6 +50,7 @@ flowchart LR
 | Mainnet Midnight node | 2.1.101 | 3.7 GiB | 436 GB |
 | Preprod db-sync-alt | 0.6.1 | 16 MiB + 49 MiB PostgreSQL | 0.1 GB |
 | Preprod Midnight node | 2.1.101 | 1.7 GiB | 394 GB |
+| Preview db-sync-alt | 0.6.1 | 16 MiB + 54 MiB PostgreSQL | 0.1 GB |
 
 Memory is without file cache. Disk is the PostgreSQL data directory with three
 daily snapshot files and, for the Midnight node, its archive database. More

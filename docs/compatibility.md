@@ -26,12 +26,17 @@ What db-sync-alt 0.6.1 works with. Anything else is refused or unsupported.
 - A build from the provider: on Preprod and on Mainnet, `rebuild` with the
   horizon and target of the network's snapshot file of release 0.6.0 gave
   the file's content digest, and `verify` passed. On Preprod `compare`
-  against a restore of the file found no difference
-  ([rebuild](rebuild.md#cost)).
+  against a restore of the file found no difference. On Preview a build with
+  a retention of two days passed `verify`, and the transactions at the
+  profile's addresses and units it held from the horizon on were exactly
+  those the provider lists ([rebuild](rebuild.md#cost)).
 - A node: a Midnight node 2.1.101 on Preprod reads a db-sync-alt database and
-  imports blocks at the tip of its chain. A node on Mainnet, and a Cardano
-  epoch change while a node reads the database, are not part of these checks.
-  Before a node depends on a new database, run the connection check of
+  imports blocks at the tip of its chain. On Preview a Midnight node 2.1.101,
+  started from a node snapshot, read a database that `rebuild` had built,
+  reached the tip of its chain and followed it for 2 hours; its finalized
+  blocks were the network's. A node on Mainnet, and a Cardano epoch change
+  while a node reads the database, are not part of these checks. Before a
+  node depends on a new database, run the connection check of
   [connect a node](connect-a-node.md) and watch the node follow.
 
 ## Networks and their profiles

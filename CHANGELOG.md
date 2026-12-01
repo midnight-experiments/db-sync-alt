@@ -63,11 +63,12 @@
 - **Release job.** A second run for a published release keeps the archive and
   `SHA256SUMS` the release holds, and pushes the image only when the
   registry's inspection does not find its version.
-- **Pages.** The measured cost and memory of a Mainnet `rebuild`
-  ([rebuild](docs/rebuild.md#cost)), the restore times of the snapshot files
-  of release 0.6.0 ([snapshots](docs/snapshots.md#restore)), the duration of
-  `compare` on Mainnet ([comparison](docs/comparison.md#the-result)) and the
-  requests a day at the tip ([provider](docs/provider.md#catching-up)).
+- **Pages.** The measured cost and memory of a Mainnet and a Preview
+  `rebuild` ([rebuild](docs/rebuild.md#cost)), the restore times of the
+  snapshot files of release 0.6.0 ([snapshots](docs/snapshots.md#restore)),
+  the duration of `compare` on Mainnet
+  ([comparison](docs/comparison.md#the-result)) and the requests a day at the
+  tip ([provider](docs/provider.md#catching-up)).
   Exit status 1 of `run`, in `run --help` and the operations page, also names
   a provider of another network and a `--snapshot` file that cannot be read.
 - **Tests.** Every PostgreSQL job of CI pairs two tested major versions (17
@@ -86,7 +87,10 @@
   of the network's snapshot file of release 0.6.0 gave the file's content
   digest, and `verify` passed; on Mainnet, a window of 27.3 days, it sent
   512,174 requests in 31 h 43 min at 5 requests a second. On Preprod
-  `compare` against a restore of the file found no difference. On a copy of
+  `compare` against a restore of the file found no difference. On Preview a
+  build with a retention of two days sent 18,150 requests and `verify`
+  passed; a Midnight node 2.1.101 read that database, followed the tip of its
+  chain for 2 hours, and its finalized blocks were the network's. On a copy of
   a Mainnet database, the service moved its horizon by 110,568 blocks in one
   advance of 14 seconds at the tip, deleting 1,088,546 rows, while `/health`
   answered 200 ([rebuild](docs/rebuild.md#cost),
