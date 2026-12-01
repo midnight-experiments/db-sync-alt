@@ -1070,9 +1070,10 @@ pub fn datum_hash(bytes: &[u8]) -> String {
 
 impl Chain {
     /// The provider's view of a generated chain: its blocks, every datum,
-    /// the bridge metadata, the parameters of every epoch, and the stake of
-    /// every epoch with all of its pools registered.
-    pub fn from_generated(g: &Generated, stake_prefix: &str) -> Self {
+    /// the bridge metadata, the parameters of every epoch, the stake of
+    /// every epoch with all of its pools registered, and the network: its
+    /// stake address prefix and the magic its `/genesis` names.
+    pub fn from_generated(g: &Generated, stake_prefix: &str, network_magic: u32) -> Self {
         let mut chain = Self::from_blocks(g.blocks.clone());
         chain.datums = g
             .datums
@@ -1100,12 +1101,7 @@ impl Chain {
             stake_prefix: stake_prefix.to_owned(),
             ..Pools::default()
         };
-        // The network of the stake addresses: Mainnet's or Preprod's magic.
-        chain.network_magic = Some(if stake_prefix == "stake1" {
-            764_824_073
-        } else {
-            1
-        });
+        chain.network_magic = Some(network_magic);
         chain
     }
 }

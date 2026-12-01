@@ -78,14 +78,7 @@ impl World {
     async fn new(seed: u64, blocks: u32) -> Result<Self> {
         let start = Start::new(seed, blocks, 20).await?;
         let clock = Scaled::new(NOON, RATE);
-        let fake = Fake::start(
-            Chain::from_generated(
-                &start.g,
-                dsa_service::epoch::stake_prefix(&start.profile.network),
-            ),
-            clock.clone(),
-        )
-        .await;
+        let fake = Fake::start(chains::provided(&start.g, &start.profile), clock.clone()).await;
         let host = match &start.database.config.get_hosts()[0] {
             tokio_postgres::config::Host::Tcp(host) => host.clone(),
             tokio_postgres::config::Host::Unix(path) => path.display().to_string(),
@@ -1016,7 +1009,7 @@ impl Preprod {
 
     async fn fake(&self, through: u32) -> Fake {
         let fake = Fake::start(
-            Chain::from_generated(&self.g, dsa_service::epoch::stake_prefix("preprod")),
+            chains::provided(&self.g, &self.profile),
             Arc::new(dsa_provider::SystemClock),
         )
         .await;

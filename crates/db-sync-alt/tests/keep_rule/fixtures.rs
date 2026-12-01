@@ -60,16 +60,23 @@ fn binary(value: &str) -> String {
 
 impl Fixture {
     pub fn base(seed: u64) -> Self {
+        Self::on(
+            if seed.is_multiple_of(2) {
+                "preprod"
+            } else {
+                "mainnet"
+            },
+            seed,
+        )
+    }
+
+    /// As [`Fixture::base`] on the given network.
+    pub fn on(network: &str, seed: u64) -> Self {
         let mut random = Random(
             seed.wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407),
         );
-        let mut profile = Profile::load(if seed.is_multiple_of(2) {
-            "preprod"
-        } else {
-            "mainnet"
-        })
-        .unwrap();
+        let mut profile = Profile::load(network).unwrap();
         profile.cardano.security_parameter = 2;
         let bounds = Bounds {
             horizon: 6 + random.next(2) as u32,

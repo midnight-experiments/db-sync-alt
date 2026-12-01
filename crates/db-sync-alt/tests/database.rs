@@ -414,6 +414,12 @@ async fn identity_refusals_status_and_single_writer() -> Result {
     let db = Database::new().await?;
     let preprod = Profile::load("preprod")?;
     let mainnet = Profile::load("mainnet")?;
+    // Preview shares Preprod's cNIGHT unit, mapping address and auth policy:
+    // only the network names the database.
+    let preview = Profile::load("preview")?;
+    assert_eq!(preview.assets.cnight.unit(), preprod.assets.cnight.unit());
+    assert_eq!(preview.addresses.mapping, preprod.addresses.mapping);
+    assert_eq!(preview.assets.auth.policy, preprod.assets.auth.policy);
     let mut admin_config: Config = std::env::var("DSA_TEST_DATABASE")?.parse()?;
     admin_config.ssl_mode(SslMode::Disable);
     let mut admin_store = Store::connect(admin_config, None).await?;
@@ -429,10 +435,16 @@ async fn identity_refusals_status_and_single_writer() -> Result {
         second.writer_transaction().await,
         Err(dsa_store::Error::Refusal("writer_busy"))
     ));
-    assert!(matches!(
-        second.open(&mainnet).await,
-        Err(dsa_store::Error::Refusal("network_mismatch"))
-    ));
+    for other in [&mainnet, &preview] {
+        assert!(
+            matches!(
+                second.open(other).await,
+                Err(dsa_store::Error::Refusal("network_mismatch"))
+            ),
+            "{}",
+            other.network
+        );
+    }
     for (column, value, code) in [
         ("database_format", "99", "unsupported_database_format"),
         ("profile_hash", "repeat('0',64)", "profile_hash_mismatch"),
@@ -462,8 +474,10 @@ async fn identity_refusals_status_and_single_writer() -> Result {
             ))
             .await?;
     }
-    let output = db.cli("status", "mainnet", &[]).await?;
-    assert_eq!(refusal(&output)["error"], "network_mismatch");
+    for other in ["mainnet", "preview"] {
+        let output = db.cli("status", other, &[]).await?;
+        assert_eq!(refusal(&output)["error"], "network_mismatch", "{other}");
+    }
     let output = db.cli("status", "preprod", &[]).await?;
     assert!(output.status.success());
     let status: Value = serde_json::from_slice(&output.stdout)?;

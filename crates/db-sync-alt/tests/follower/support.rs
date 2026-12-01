@@ -11,7 +11,10 @@ use std::{
     time::Duration,
 };
 
-use dsa_chain::{block::BlockOutput, profiles::Profile};
+use dsa_chain::{
+    block::BlockOutput,
+    profiles::{Profile, network_magic},
+};
 use dsa_provider::{Clock, Config, Provider};
 use dsa_service::{
     epoch::stake_prefix,
@@ -78,14 +81,32 @@ pub struct Fake {
     _key: tempfile::TempDir,
 }
 
+/// The Cardano network magic of `network`, as its provider's `/genesis`
+/// names it, and the magic of another network: Preprod's, or Mainnet's on
+/// Preprod.
+pub fn magics(network: &str) -> (u32, u32) {
+    match network {
+        "mainnet" => (764_824_073, 1),
+        "preprod" => (1, 764_824_073),
+        "preview" => (2, 1),
+        other => panic!("no magic for the network {other}"),
+    }
+}
+
+/// The provider's view of a generated chain on the profile's network: its
+/// stake addresses and the magic of its `/genesis`.
+pub fn provided(g: &Generated, profile: &Profile) -> Chain {
+    Chain::from_generated(
+        g,
+        stake_prefix(&profile.network),
+        network_magic(&profile.network).expect("a network of the table"),
+    )
+}
+
 impl Fake {
     /// Serves the whole generated chain.
     pub async fn start(g: &Generated, profile: &Profile) -> Self {
-        Self::with_chain(
-            Chain::from_generated(g, stake_prefix(&profile.network)),
-            None,
-        )
-        .await
+        Self::with_chain(provided(g, profile), None).await
     }
 
     pub async fn with_chain(chain: Chain, hook: Option<Hook>) -> Self {
@@ -231,7 +252,16 @@ impl Start {
     /// The chain from height 1, converted at target `target` and horizon
     /// `target - 2`.
     pub async fn new(seed: u64, blocks: u32, target: u32) -> harness::Result<Self> {
-        let profile = profile(seed);
+        Self::with_profile(profile(seed), seed, blocks, target).await
+    }
+
+    /// As [`Start::new`] on the given profile.
+    pub async fn with_profile(
+        profile: Profile,
+        seed: u64,
+        blocks: u32,
+        target: u32,
+    ) -> harness::Result<Self> {
         let g = chain(&profile, seed, 1, blocks, false).known_from_start();
         Self::from_chain(profile, g, target).await
     }

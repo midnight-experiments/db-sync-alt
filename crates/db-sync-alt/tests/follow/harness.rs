@@ -64,12 +64,16 @@ impl Random {
 
 /// A real profile with a small security parameter.
 pub fn profile(seed: u64) -> Profile {
-    let mut profile = Profile::load(if seed.is_multiple_of(2) {
+    profile_of(if seed.is_multiple_of(2) {
         "preprod"
     } else {
         "mainnet"
     })
-    .unwrap();
+}
+
+/// The real profile of `network` with a small security parameter.
+pub fn profile_of(network: &str) -> Profile {
+    let mut profile = Profile::load(network).unwrap();
     profile.cardano.security_parameter = K;
     profile
 }

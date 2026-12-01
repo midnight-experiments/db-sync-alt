@@ -498,3 +498,16 @@ pub async fn read_stake(
         pools,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::stake_prefix;
+
+    #[test]
+    fn each_network_has_its_stake_prefix() {
+        assert_eq!(stake_prefix("mainnet"), "stake1");
+        for network in ["preprod", "preview"] {
+            assert_eq!(stake_prefix(network), "stake_test1", "{network}");
+        }
+    }
+}

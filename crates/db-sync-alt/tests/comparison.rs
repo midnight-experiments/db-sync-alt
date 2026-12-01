@@ -98,7 +98,14 @@ fn assert_fixture_anchors(f: &common::fixtures::Fixture, state: &Value) {
 }
 
 async fn setup(seed: u64) -> Result<(Database, Database, common::fixtures::Fixture)> {
-    let mut f = fixture(seed);
+    setup_fixture(fixture(seed)).await
+}
+
+/// A source written from `f` and its conversion at horizon 6, readable by
+/// the reader login.
+async fn setup_fixture(
+    mut f: common::fixtures::Fixture,
+) -> Result<(Database, Database, common::fixtures::Fixture)> {
     f.reindex_ordinals();
     let source = Database::new().await?;
     source.legacy(&f).await?;
@@ -257,6 +264,54 @@ async fn compare_both_networks_all_events_units_pages_and_numeric_payloads() -> 
         source.cleanup().await?;
         target.cleanup().await?;
     }
+    Ok(())
+}
+
+/// The node's catalogue on a Preview database: a Preview source converted
+/// and compared with its conversion, every query of the catalogue run, with
+/// Preview's registered-candidates address and units.
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL server"]
+async fn the_catalogue_runs_on_a_preview_database() -> Result {
+    let (source, target, f) = setup_fixture(common::fixture_on("preview", 305)).await?;
+    let output = cli(&source, &target, &f.profile, &[]).await?;
+    assert!(
+        output.status.success(),
+        "compare: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(report["matched"], true, "{report}");
+    assert_eq!(report["network"], "preview");
+    let preview: Value = serde_json::from_slice(&std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../profiles/preview-node-2.1.101/registered-candidates-addresses.json"
+    ))?)?;
+    assert_eq!(
+        report["candidate_address"],
+        preview["committee_candidates_address"]
+    );
+    for (role, asset) in f.profile.assets.iter() {
+        if let Some(unit) = report["units"].get(role.name()) {
+            assert_eq!(unit, &asset.unit(), "{}", role.name());
+        }
+    }
+    assert_eq!(report["units"]["bridge"], f.profile.assets.bridge.unit());
+    for s in dsa_store::catalogue::catalogue()
+        .entries
+        .iter()
+        .filter(|s| s.kind == "read")
+    {
+        for side in ["coverage_a", "coverage_b"] {
+            assert!(
+                report[side].get(&s.id).is_some(),
+                "{side}: unexecuted {}",
+                s.id
+            );
+        }
+    }
+    source.cleanup().await?;
+    target.cleanup().await?;
     Ok(())
 }
 

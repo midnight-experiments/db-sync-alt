@@ -288,7 +288,17 @@ impl Database {
 }
 
 pub(crate) fn fixture(seed: u64) -> Fixture {
-    let mut f = Fixture::base(seed);
+    real_k(Fixture::base(seed))
+}
+
+/// As [`fixture`] on the given network.
+pub(crate) fn fixture_on(network: &str, seed: u64) -> Fixture {
+    real_k(Fixture::on(network, seed))
+}
+
+/// The fixture with its network's real profile, whose security parameter
+/// sets the tip above the target.
+fn real_k(mut f: Fixture) -> Fixture {
     f.profile = Profile::load(&f.profile.network).unwrap();
     f.bounds.horizon = 6;
     f.bounds.tip = f.bounds.target + f.profile.cardano.security_parameter;

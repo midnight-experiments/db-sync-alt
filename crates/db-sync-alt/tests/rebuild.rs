@@ -31,7 +31,6 @@ use std::{
 use common::Database;
 use dsa_chain::{block::BlockOutput, profiles::Profile};
 use dsa_service::{
-    epoch::stake_prefix,
     follow::{self, Progress, Settings},
     rebuild::{self, Options, Report},
     retry::Stop,
@@ -305,7 +304,11 @@ struct Case {
 
 impl Case {
     async fn new(seed: u64, random: &mut Random) -> Result<Self> {
-        let profile = profile(seed);
+        Self::with_profile(profile(seed), seed, random).await
+    }
+
+    /// As [`Case::new`] on the given profile.
+    async fn with_profile(profile: Profile, seed: u64, random: &mut Random) -> Result<Self> {
         let blocks = 45 + random.below(30) as u32;
         let g =
             generated(&profile, seed, 1, blocks, seed.is_multiple_of(4), true).known_from_start();
@@ -962,7 +965,7 @@ async fn conversion_with(
 }
 
 fn edge_chain(profile: &Profile, g: &Generated, through: u32) -> Chain {
-    let mut chain = Chain::from_generated(g, stake_prefix(&profile.network));
+    let mut chain = support::provided(g, profile);
     chain.blocks_mut().retain(|block| block.height <= through);
     chain
 }
@@ -4495,6 +4498,11 @@ async fn a_refused_proof_is_read_again_by_the_same_command() -> Result {
 /// cNIGHT into five outputs at ordinary addresses; heights 10 and 40 each
 /// spend one of them into a new cNIGHT output.
 fn slow_chain(profile: &Profile) -> Generated {
+    slow_chain_to(profile, EDGE_END)
+}
+
+/// [`slow_chain`] through height `end`.
+fn slow_chain_to(profile: &Profile, end: u32) -> Generated {
     let ordinary = |index: u8| {
         let mut key = [0x6e; 28];
         key[0] = index;
@@ -4511,7 +4519,7 @@ fn slow_chain(profile: &Profile) -> Generated {
         ));
     }
     let minted = s.block(vec![tx])[0].clone();
-    for height in 2..=EDGE_END {
+    for height in 2..=end {
         let transaction = matches!(height, 10 | 40).then(|| {
             s.tx()
                 .input(&minted, (height / 10) as u16)
@@ -4560,6 +4568,103 @@ async fn a_build_without_positions_takes_them_from_the_provider() -> Result {
         let rows = harness::diff(&rebuilt.config, &converted.config).await?;
         return Err(format!("{error}; rows {rows}").into());
     }
+    rebuilt.cleanup().await?;
+    converted.cleanup().await?;
+    source.database.cleanup().await
+}
+
+/// Preview's security parameter of 432 places and keeps the positions. A
+/// build without positions on the unmodified Preview profile, from a
+/// provider whose tip is 480 (blocks two hours apart), takes the target
+/// 480 − 432 = 48 and the horizon 36 (the newest block at or before the
+/// target's time less one day), keeps the 432 headers above the target, and
+/// equals a conversion at those positions. Followed to the target 58 of the
+/// tip 490, the tip stays 432 blocks above the target and the store equals
+/// a conversion again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires an isolated PostgreSQL server"]
+async fn a_preview_build_and_its_follower_keep_k_432() -> Result {
+    let profile = Profile::load("preview")?;
+    let k = profile.cardano.security_parameter;
+    assert_eq!(k, 432);
+    let (tip, later) = (480, 490);
+    let g = slow_chain_to(&profile, later);
+    let (horizon, target) = (36, tip - k);
+    let history = derive(&profile, &g).await?;
+    let mut source = Source::new().await?;
+    let headers = (1..=target + k)
+        .map(|height| header(g.block(height).unwrap()))
+        .collect::<Vec<_>>();
+    source.start(&g, &history, target, &headers).await?;
+    let converted = Database::new().await?;
+    let conversion = convert(&converted, &source.database, &profile, horizon, DAY).await?;
+    let rebuilt = Database::new().await?;
+    empty(&rebuilt, &profile).await?;
+    let fake = Fake::with_chain(edge_chain(&profile, &g, tip), None).await;
+    let (_stopper, stop) = Stop::new();
+    let options = Options {
+        horizon_block: None,
+        target_block: None,
+        window_seconds: None,
+        retention_seconds: DAY,
+        shortest_window_seconds: DAY,
+        batch_items: 0,
+        listing_segments: 0,
+    };
+    let report = build_with(&profile, &fake, &rebuilt, options, stop)
+        .await
+        .map_err(|error| error.report().to_string())?;
+    assert_eq!((report.plan.horizon, report.plan.target), (horizon, target));
+    let mut store = dsa_store::Store::connect(rebuilt.config.clone(), None).await?;
+    let above = store.headers_above(target).await.map_err(harness::named)?;
+    assert_eq!(
+        (above.len(), above.last().map(|row| row.height)),
+        (k as usize, Some(tip)),
+        "the headers above the built target"
+    );
+    if let Err(error) = same(&report.verified, &conversion, "a Preview build") {
+        let rows = harness::diff(&rebuilt.config, &converted.config).await?;
+        return Err(format!("{error}; rows {rows}").into());
+    }
+    fake.serve(support::served(&g, later));
+    tokio::time::timeout(
+        Duration::from_secs(300),
+        support::follow_to(&profile, &fake, &rebuilt.config, support::until(later - k)),
+    )
+    .await
+    .map_err(|_| "the follower did not reach the target 432 below the tip")?
+    .map_err(|error| error.report().to_string())?;
+    let state = store.follow_state(&profile).await.map_err(harness::named)?;
+    let above = store
+        .headers_above(state.target.height)
+        .await
+        .map_err(harness::named)?;
+    assert_eq!(
+        (
+            state.target.height,
+            above.len(),
+            above.last().map(|row| row.height)
+        ),
+        (later - k, k as usize, Some(later)),
+        "the followed target and the headers above it"
+    );
+    let headers = (source.through + 1..=state.target.height)
+        .map(|height| header(g.block(height).unwrap()))
+        .chain(above)
+        .collect::<Vec<_>>();
+    source
+        .extend(&g, &history, state.target.height, &headers)
+        .await?;
+    let conversion = convert(
+        &converted,
+        &source.database,
+        &profile,
+        state.horizon.height,
+        DAY,
+    )
+    .await?;
+    let verified = store.verify(&profile).await.map_err(harness::named)?;
+    same(&verified, &conversion, "a Preview build followed")?;
     rebuilt.cleanup().await?;
     converted.cleanup().await?;
     source.database.cleanup().await
@@ -5616,13 +5721,17 @@ async fn the_other_commands_refuse_a_database_being_built() -> Result {
 #[ignore = "requires an isolated PostgreSQL server"]
 async fn a_provider_of_another_network_ends_the_build_before_it_starts() -> Result {
     let seed = 7;
-    let mut random = Random::new(seed ^ 0x0d2b_d2b0);
-    let case = Case::new(seed, &mut random).await?;
-    let (expected, other) = if case.profile.network == "mainnet" {
-        (764_824_073, 1)
-    } else {
-        (1, 764_824_073)
-    };
+    for profile in [profile(seed), harness::profile_of("preview")] {
+        let mut random = Random::new(seed ^ 0x0d2b_d2b0);
+        another_network(Case::with_profile(profile, seed, &mut random).await?).await?;
+    }
+    Ok(())
+}
+
+/// One case of `a_provider_of_another_network_ends_the_build_before_it_starts`,
+/// on the network of `case`.
+async fn another_network(case: Case) -> Result {
+    let (expected, other) = support::magics(&case.profile.network);
     let rebuilt = Database::new().await?;
     empty(&rebuilt, &case.profile).await?;
     let fake = Fake::start(&case.g, &case.profile).await;
@@ -6013,11 +6122,7 @@ async fn a_build_killed_at_any_point_continues_to_the_same_digest() -> Result {
             None
         })
     };
-    let fake = Fake::with_chain(
-        Chain::from_generated(&case.g, stake_prefix(&case.profile.network)),
-        Some(hook),
-    )
-    .await;
+    let fake = Fake::with_chain(support::provided(&case.g, &case.profile), Some(hook)).await;
     let (_stopper, stop) = Stop::new();
     build_observed(
         &case.profile,
@@ -6114,11 +6219,8 @@ async fn a_build_killed_at_any_point_continues_to_the_same_digest() -> Result {
                     None
                 })
             };
-            let fake = Fake::with_chain(
-                Chain::from_generated(&case.g, stake_prefix(&case.profile.network)),
-                Some(hook),
-            )
-            .await;
+            let fake =
+                Fake::with_chain(support::provided(&case.g, &case.profile), Some(hook)).await;
             let (_stopper, stop) = Stop::new();
             let first = tokio::select! {
                 result = build_with(&case.profile, &fake, &rebuilt, kill_options(case, batch), stop) => Some(result),

@@ -33,7 +33,6 @@ use dsa_chain::{
     transaction::{Outpoint, address_bytes, address_text},
 };
 use dsa_service::{
-    epoch::stake_prefix,
     follow::{self, Progress, Report},
     retry::Stop,
 };
@@ -230,11 +229,7 @@ impl Scenario {
                     .map(|body| Behavior::raw(body.clone()))
             })
         };
-        let fake = Fake::with_chain(
-            Chain::from_generated(&start.g, stake_prefix(&start.profile.network)),
-            Some(hook),
-        )
-        .await;
+        let fake = Fake::with_chain(support::provided(&start.g, &start.profile), Some(hook)).await;
         let network = u8::from(start.profile.network == "mainnet");
         Ok(Self {
             start,
@@ -797,18 +792,9 @@ async fn deep_and_unresolvable_datums_at_profile_addresses_never_stop_the_follow
 async fn payments_to_the_registered_candidates_address_never_stop_the_follower() -> Result {
     let scenario = Scenario::new(34_000).await?;
     let ordinary = scenario.ordinary(0);
-    let release = match scenario.start.profile.network.as_str() {
-        "mainnet" => "mainnet-node-1.0.0",
-        _ => "preprod-node-1.0.400",
-    };
-    let file: Value = serde_json::from_slice(&std::fs::read(format!(
-        "{}/../../profiles/{release}/registered-candidates-addresses.json",
-        env!("CARGO_MANIFEST_DIR")
-    ))?)?;
-    let candidates = file["committee_candidates_address"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let candidates = dsa_store::catalogue::catalogue().candidate_addresses
+        [&scenario.start.profile.network]
+        .clone();
     let at_candidates = scenario.address(&candidates);
     let datum = hex::decode(REGISTRATION).unwrap();
     let plain = Tx::new()
