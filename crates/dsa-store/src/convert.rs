@@ -29,7 +29,11 @@ use crate::{
     snapshot::Description,
     verify::{self, Checks, MARKERS, Position, ServingState, Verification},
 };
-use dsa_chain::{digest::root, keep::Bounds, profiles::Profile};
+use dsa_chain::{
+    digest::root,
+    keep::Bounds,
+    profiles::{Profile, networks},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -523,14 +527,10 @@ pub(crate) async fn network_evidence(
     }
     // Compare policy IDs, not names: Preprod's bridge NIGHT name does not
     // distinguish it from Preview, whose cNIGHT policy is the same.
-    let known: Vec<Profile> = [
-        include_str!("../../dsa-chain/profiles/mainnet.json"),
-        include_str!("../../dsa-chain/profiles/preprod.json"),
-        include_str!("../../dsa-chain/profiles/preview.json"),
-    ]
-    .into_iter()
-    .map(serde_json::from_str)
-    .collect::<Result<_, _>>()?;
+    let known: Vec<Profile> = networks()
+        .map(Profile::load)
+        .collect::<Result<_, _>>()
+        .map_err(|_| Error::Refusal("invalid_keep_profile"))?;
     let policies = profile
         .assets
         .iter()

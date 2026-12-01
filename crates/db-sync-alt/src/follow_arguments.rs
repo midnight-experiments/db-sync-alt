@@ -42,6 +42,7 @@ fn default_url(network: &str) -> Option<&'static str> {
     match network {
         "mainnet" => Some("https://cardano-mainnet.blockfrost.io/api/v0"),
         "preprod" => Some("https://cardano-preprod.blockfrost.io/api/v0"),
+        "preview" => Some("https://cardano-preview.blockfrost.io/api/v0"),
         _ => None,
     }
 }
@@ -208,4 +209,23 @@ pub(crate) fn command(
             })
         }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_url;
+
+    #[test]
+    fn each_network_has_its_provider_url() {
+        for network in dsa_chain::profiles::networks() {
+            assert_eq!(
+                default_url(network),
+                Some(format!("https://cardano-{network}.blockfrost.io/api/v0").as_str()),
+                "{network}"
+            );
+        }
+        for network in ["", "testnet", "Preview"] {
+            assert_eq!(default_url(network), None, "{network:?}");
+        }
+    }
 }

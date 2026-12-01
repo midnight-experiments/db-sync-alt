@@ -62,7 +62,7 @@ async fn usage_errors_exit_2_and_help_documents_the_statuses() -> Result {
             vec![
                 "verify",
                 "--network",
-                "preview",
+                "testnet",
                 "--database",
                 "host=h user=u",
             ],
@@ -99,6 +99,121 @@ async fn usage_errors_exit_2_and_help_documents_the_statuses() -> Result {
                 .all(|line| line.get("event").is_none())
         );
     }
+    Ok(())
+}
+
+/// The first usage error of a command, as `(error, flag)`.
+async fn usage_error(args: &[&str]) -> Result<(String, String)> {
+    let output = binary().args(args).output().await?;
+    assert_eq!(output.status.code(), Some(2), "{args:?}");
+    let Some(report) = lines(&output).into_iter().next() else {
+        panic!("{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    };
+    Ok((
+        report["error"].as_str().unwrap_or_default().to_owned(),
+        report["flag"].as_str().unwrap_or_default().to_owned(),
+    ))
+}
+
+/// Every command that takes `--network` selects Preview: it passes the
+/// network and stops at a later usage check, where an unknown network is
+/// refused first. The commands that follow the chain find Preview's provider
+/// address, and `profile` prints the Preview profile.
+#[tokio::test]
+async fn every_command_takes_the_preview_network() -> Result {
+    let key = ["--provider-key-file", "/nonexistent/provider.key"];
+    let run = [
+        "--provider-key-file",
+        "/nonexistent/provider.key",
+        "--reader",
+        "r",
+    ];
+    for (command, extra, follows) in [
+        ("create", vec![], false),
+        ("status", vec![], false),
+        ("verify", vec![], false),
+        (
+            "snapshot",
+            vec!["--file", "/nonexistent/file.snapshot"],
+            false,
+        ),
+        (
+            "restore",
+            vec!["--file", "/nonexistent/file.snapshot"],
+            false,
+        ),
+        ("convert", vec!["--source", "host=h user=u"], false),
+        ("grant-reader", vec!["--role", "reader"], false),
+        ("run", run.to_vec(), true),
+        ("follow", key.to_vec(), true),
+        ("rebuild", key.to_vec(), true),
+    ] {
+        for (network, database, expected) in [
+            (
+                "preview",
+                "host=h user=u password=p",
+                ("password_requires_file", "--database"),
+            ),
+            (
+                "testnet",
+                "host=h user=u password=p",
+                ("unsupported_network", "--network"),
+            ),
+        ] {
+            let mut args = vec![command, "--network", network, "--database", database];
+            args.extend(&extra);
+            let (error, flag) = usage_error(&args).await?;
+            assert_eq!((error.as_str(), flag.as_str()), expected, "{args:?}");
+        }
+        if follows {
+            // The provider address is Preview's: the key file is read next.
+            let mut args = vec![
+                command,
+                "--network",
+                "preview",
+                "--database",
+                "host=h user=u",
+            ];
+            args.extend(&extra);
+            let (error, flag) = usage_error(&args).await?;
+            assert_eq!(
+                (error.as_str(), flag.as_str()),
+                ("invalid_provider_configuration", "--provider-key-file"),
+                "{args:?}"
+            );
+        }
+    }
+    for (network, expected) in [
+        ("preview", ("password_requires_file", "--a")),
+        ("testnet", ("unsupported_network", "--network")),
+    ] {
+        let args = [
+            "compare",
+            "--network",
+            network,
+            "--a",
+            "host=h user=u password=p",
+            "--b",
+            "host=h user=u",
+        ];
+        let (error, flag) = usage_error(&args).await?;
+        assert_eq!((error.as_str(), flag.as_str()), expected, "{args:?}");
+    }
+    let output = binary()
+        .args(["profile", "--network", "preview"])
+        .output()
+        .await?;
+    assert_eq!(output.status.code(), Some(0));
+    let profile: dsa_chain::profiles::Profile = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(profile.network, "preview");
+    assert_eq!(
+        profile.hash()?,
+        "83f053464e3edd337877e984fa7aed4e9aff701282093023ff00442530eacb52"
+    );
+    assert_eq!(
+        usage_error(&["profile", "--network", "testnet"]).await?,
+        ("unsupported_network".to_owned(), "--network".to_owned())
+    );
     Ok(())
 }
 

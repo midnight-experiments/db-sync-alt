@@ -7,21 +7,31 @@ fn json(path: &Path, name: &str) -> Value {
     serde_json::from_slice(&fs::read(path.join(format!("{name}.json"))).unwrap()).unwrap()
 }
 
+/// Each compiled profile names the addresses, the asset units and the start
+/// cursor of the node configuration files in its folder under `profiles/`.
+/// The Mainnet and Preprod folders also hold `network.json`, the Cardano
+/// values the full-history source layout that `convert` reads was selected
+/// with.
 #[test]
-fn mainnet_and_preprod_match_legacy_profiles() {
+fn every_network_matches_its_profile_folder() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles");
-    for (network, folder) in [
-        ("mainnet", "mainnet-node-1.0.0"),
-        ("preprod", "preprod-node-1.0.400"),
+    for (network, folder, network_file) in [
+        ("mainnet", "mainnet-node-1.0.0", true),
+        ("preprod", "preprod-node-1.0.400", true),
+        ("preview", "preview-node-2.1.101", false),
     ] {
         let profile = Profile::load(network).unwrap();
         let source = root.join(folder);
+        assert_eq!(
+            source.join("network.json").exists(),
+            network_file,
+            "{folder}"
+        );
         let cn = json(&source, "cnight-config");
         let gov = json(&source, "federated-authority-config");
         let permissioned = json(&source, "permissioned-candidates-config");
         let ics = json(&source, "ics-config");
         let reserve = json(&source, "reserve-config");
-        let old = json(&source, "network");
         let text = |value: &Value| value.as_str().unwrap().to_owned();
         let expected_addresses: BTreeSet<_> = [
             text(&cn["addresses"]["mapping_validator_address"]),
@@ -77,8 +87,31 @@ fn mainnet_and_preprod_match_legacy_profiles() {
                 .iter()
                 .map(|(_, asset)| asset.unit())
                 .collect::<BTreeSet<_>>(),
-            expected_units
+            expected_units,
+            "{network}"
         );
+        let next = &cn["next_cardano_position"];
+        assert_eq!(
+            u64::from(profile.start.block_number),
+            next["block_number"].as_u64().unwrap()
+        );
+        assert_eq!(
+            u64::from(profile.start.tx_index_in_block),
+            next["tx_index_in_block"].as_u64().unwrap()
+        );
+        assert_eq!(
+            profile.start.block_hash,
+            text(&next["block_hash"]).trim_start_matches("0x")
+        );
+        assert_eq!(
+            profile.start.block_timestamp_millis,
+            next["block_timestamp"].as_u64().unwrap()
+        );
+        assert_eq!(profile.cardano.block_stability_margin, 30);
+        if !network_file {
+            continue;
+        }
+        let old = json(&source, "network");
         assert_eq!(
             u64::from(profile.start.block_number),
             old["midnight"]["start"]["block_number"].as_u64().unwrap()
@@ -86,16 +119,6 @@ fn mainnet_and_preprod_match_legacy_profiles() {
         assert_eq!(
             u64::from(profile.start.tx_index_in_block),
             old["midnight"]["start"]["tx_index_in_block"]
-                .as_u64()
-                .unwrap()
-        );
-        assert_eq!(
-            profile.start.block_hash,
-            text(&cn["next_cardano_position"]["block_hash"]).trim_start_matches("0x")
-        );
-        assert_eq!(
-            profile.start.block_timestamp_millis,
-            cn["next_cardano_position"]["block_timestamp"]
                 .as_u64()
                 .unwrap()
         );
@@ -118,7 +141,6 @@ fn mainnet_and_preprod_match_legacy_profiles() {
             }),
             *epochs
         );
-        assert_eq!(profile.cardano.block_stability_margin, 30);
         assert_eq!(old["midnight"]["block_stability_margin"], 10);
     }
 }
