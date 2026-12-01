@@ -4580,7 +4580,8 @@ async fn a_build_without_positions_takes_them_from_the_provider() -> Result {
 /// target's time less one day), keeps the 432 headers above the target, and
 /// equals a conversion at those positions. Followed to the target 58 of the
 /// tip 490, the tip stays 432 blocks above the target and the store equals
-/// a conversion again.
+/// a conversion again; with the provider's tip at 495 the follower reports
+/// 495 − 432 − 58 = 5 blocks remaining.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires an isolated PostgreSQL server"]
 async fn a_preview_build_and_its_follower_keep_k_432() -> Result {
@@ -4588,7 +4589,7 @@ async fn a_preview_build_and_its_follower_keep_k_432() -> Result {
     let k = profile.cardano.security_parameter;
     assert_eq!(k, 432);
     let (tip, later) = (480, 490);
-    let g = slow_chain_to(&profile, later);
+    let g = slow_chain_to(&profile, later + 5);
     let (horizon, target) = (36, tip - k);
     let history = derive(&profile, &g).await?;
     let mut source = Source::new().await?;
@@ -4626,14 +4627,28 @@ async fn a_preview_build_and_its_follower_keep_k_432() -> Result {
         let rows = harness::diff(&rebuilt.config, &converted.config).await?;
         return Err(format!("{error}; rows {rows}").into());
     }
-    fake.serve(support::served(&g, later));
+    fake.serve(support::served(&g, later + 5));
+    let (_stopper, stop) = Stop::new();
+    let (progress, view) = watch::channel(Progress::default());
     tokio::time::timeout(
         Duration::from_secs(300),
-        support::follow_to(&profile, &fake, &rebuilt.config, support::until(later - k)),
+        follow::follow(support::context(
+            &profile,
+            &fake,
+            &rebuilt.config,
+            support::until(later - k),
+            stop,
+            progress,
+        )),
     )
     .await
     .map_err(|_| "the follower did not reach the target 432 below the tip")?
     .map_err(|error| error.report().to_string())?;
+    assert_eq!(
+        (view.borrow().target, view.borrow().blocks_remaining),
+        (Some(later - k), Some(5)),
+        "the follower's target and the blocks it reports remaining"
+    );
     let state = store.follow_state(&profile).await.map_err(harness::named)?;
     let above = store
         .headers_above(state.target.height)
