@@ -1,5 +1,97 @@
 # Changelog
 
+## 0.6.1
+
+- **Preview.** `--network preview` works in every command: Cardano's Preview
+  network with a profile generated from the configuration of Midnight node
+  2.1.101 (k 432, one-day epochs), the provider
+  `https://cardano-preview.blockfrost.io/api/v0` by default and network magic
+  2 in its `/genesis`. A first Preview database is restored from the
+  release's Preview snapshot file or built from the provider with `rebuild`
+  ([compatibility](docs/compatibility.md#networks-and-their-profiles)).
+- **Fixed in `rebuild`.** A transaction below the horizon that created two or
+  more outputs unspent at the horizon is valid, as a transaction that fails
+  creates at most one output. A build works this out from each run's
+  listings and stores only the provider's validity answers, which a discard
+  or a clear keeps. On 0.6.0 the inferred validity was stored and kept across
+  refusals: a provider that once listed an output that does not exist could
+  make a continued build publish an invalid transaction as valid.
+- **`rebuild`.**
+  - A build whose window a check closed (`asset_conservation` or another) is
+    built again in the same database by the same command, with the same
+    flags and version, instead of being refused with `rebuild_refused`. It
+    logs `rebuild_window_cleared` with the check's code, clears the base and
+    the window, keeps the provider's final answers below the horizon
+    (places, validity answers, burns, datums) and runs every proof and check
+    again.
+  - A refusal before the window discards only what its cause requires: after
+    `provider_tip_left_chain` the unit listings and their readings stay. A
+    tip answered 404 is asked again before it counts as a tip that left the
+    chain.
+  - A unit's listing whose first page is full reads the heights left in eight
+    segments side by side, within `--max-in-flight` and the pace.
+  - The report's `requests` count each request by endpoint family when it is
+    sent and add up to `calls`; what a killed run sent without recording its
+    family is the family `unrecorded`.
+  - The epochs phase asks once for the newest block of each of the two epochs
+    before the horizon's; `provider_epoch_blocks_missing` names an epoch
+    without one.
+  - Publication puts the asset descriptors of the network's fixed units at
+    the table's IDs and numbers every other descriptor after them by the
+    first row the build keeps for it; `verify` at publication refuses a fixed
+    unit at another ID (`fixed_descriptor_id_mismatch`).
+  - A run refused with `rebuild_version_mismatch` writes nothing into the
+    build it refuses.
+  - A Mainnet build needs at least 4 GiB of memory
+    ([rebuild](docs/rebuild.md#memory)).
+- **Stake distributions.** A failed read of an epoch's stake distribution is
+  tried again after 1, 2, 4, 8, 16, 30, 60, 300, 600 and 3,600 seconds and
+  then every 6 hours, whatever made it fail; a read whose epoch summary gets
+  no answer costs at most 5 requests and is tried again after at most 600
+  seconds, so that it runs soon after an outage. An epoch that never
+  succeeds is read at most 14 times in its first 24 hours and 4 times a day
+  after. `epochs.stake_failure` of `/status` shows only an epoch whose
+  distribution is still missing, and the warning `stake_missing:<epoch>` ends
+  when that epoch is stored ([provider](docs/provider.md#stake-distributions)).
+- **`/status`.** It warns with
+  `postgresql_newer_than_tested:<major>:<newest tested>` when the server's
+  major version is newer than the newest one db-sync-alt is tested on;
+  `/health` does not change ([operations](docs/operations.md#status)).
+- **Compose.** `stop_grace_period` is 30 seconds: more than the service's
+  grace of 10 seconds and up to 5 seconds of cancel requests
+  ([operations](docs/operations.md#stop-and-restart)).
+- **Release job.** A second run for a published release keeps the archive and
+  `SHA256SUMS` the release holds, and pushes the image only when the
+  registry's inspection does not find its version.
+- **Pages.** The measured cost and memory of a Mainnet `rebuild`
+  ([rebuild](docs/rebuild.md#cost)), the restore times of the snapshot files
+  of release 0.6.0 ([snapshots](docs/snapshots.md#restore)), the duration of
+  `compare` on Mainnet ([comparison](docs/comparison.md#the-result)) and the
+  requests a day at the tip ([provider](docs/provider.md#catching-up)).
+  Exit status 1 of `run`, in `run --help` and the operations page, also names
+  a provider of another network and a `--snapshot` file that cannot be read.
+- **Tests.** Every PostgreSQL job of CI pairs two tested major versions (17
+  with 19, 18 with 17, 19 with 18), so snapshot files move between each two
+  in both directions, and switches its server to TLS with host name
+  verification and password (SCRAM) authentication for the TLS test. The
+  PostgreSQL 17 suite also runs on Preview.
+- **Dependencies.** clap 4.6.9 and toml 1.2.2 in the binary.
+- **Formats.** The database format (1), the snapshot file format (1), the
+  keep rule (version 2) and the schema are those of 0.6.0: this version runs
+  on a 0.6.0 database and restores a 0.6.0 snapshot file as they are
+  ([compatibility](docs/compatibility.md)). A build that 0.6.0 began and did
+  not publish is refused by this version (`rebuild_version_mismatch`):
+  continue a stopped one with 0.6.0, or drop its database.
+- **Checks.** On Preprod and on Mainnet, `rebuild` with the horizon and target
+  of the network's snapshot file of release 0.6.0 gave the file's content
+  digest, and `verify` passed; on Mainnet, a window of 27.3 days, it sent
+  512,174 requests in 31 h 43 min at 5 requests a second. On Preprod
+  `compare` against a restore of the file found no difference. On a copy of
+  a Mainnet database, the service moved its horizon by 110,568 blocks in one
+  advance of 14 seconds at the tip, deleting 1,088,546 rows, while `/health`
+  answered 200 ([rebuild](docs/rebuild.md#cost),
+  [compatibility](docs/compatibility.md#what-the-release-checks-cover)).
+
 ## 0.6.0
 
 - **`rebuild`.** `db-sync-alt rebuild` builds a database from the provider

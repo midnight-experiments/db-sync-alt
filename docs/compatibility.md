@@ -1,6 +1,6 @@
 # Compatibility
 
-What db-sync-alt 0.6.0 works with. Anything else is refused or unsupported.
+What db-sync-alt 0.6.1 works with. Anything else is refused or unsupported.
 
 | Component | Supported | Notes |
 | --- | --- | --- |
@@ -20,13 +20,14 @@ What db-sync-alt 0.6.0 works with. Anything else is refused or unsupported.
   chain at the same block ([comparison](comparison.md)).
 - Following: the follower ran on real Preprod and Mainnet blocks, and on
   Preprod its database had the content digest of a database built from the
-  full history at the same blocks ([provider](provider.md#catching-up)).
-- A build from the provider: on Preprod, `rebuild` with the horizon and target
-  of the Preprod snapshot file of release 0.5.1 gave the file's content
-  digest. A build with the default positions passed `verify`, `run` followed
-  real blocks from it to the chain's tip, and `compare` found no difference
-  against a database that had followed the chain ([rebuild](rebuild.md#cost)).
-  A Mainnet build is not part of these checks.
+  full history at the same blocks ([provider](provider.md#catching-up)). On a
+  copy of a Mainnet database, the service moved its horizon by 110,568
+  blocks in one advance at the tip while `/health` answered 200.
+- A build from the provider: on Preprod and on Mainnet, `rebuild` with the
+  horizon and target of the network's snapshot file of release 0.6.0 gave
+  the file's content digest, and `verify` passed. On Preprod `compare`
+  against a restore of the file found no difference
+  ([rebuild](rebuild.md#cost)).
 - A node: a Midnight node 2.1.101 on Preprod reads a db-sync-alt database and
   imports blocks at the tip of its chain. A node on Mainnet, and a Cardano
   epoch change while a node reads the database, are not part of these checks.
@@ -55,9 +56,9 @@ empty asset name; the bridge unit is the same policy with the asset name
 `NIGHT`. Both are served. On Preview the cNIGHT unit, with an empty asset
 name, is also the ICS, reserve and bridge unit.
 
-Preview's first block is the start of its chain, so no Preview snapshot file
-or full-history source predates it; a first Preview database is built from
-the provider with `rebuild` ([rebuild](rebuild.md)).
+As on Mainnet and Preprod, a first Preview database is restored from the
+release's Preview snapshot file ([snapshots](snapshots.md#restore)) or built
+from the provider with `rebuild` ([rebuild](rebuild.md)).
 
 A database records its network, its profile's hash and the keep-rule version
 when it is created or restored. A binary with another profile or keep rule

@@ -233,14 +233,15 @@ and a page asked ahead that its list did not need before it was sent does not
 count; the families add up to `calls`), `counts` (what the base holds) and
 `seconds`.
 
-A run stopped by SIGINT or SIGTERM records all its requests. A run that is
-killed leaves them as of its last record: before the window, at the start of
-each phase and at least every 30 seconds; in the window, at each update the
-follower stores (the requests sent until that update's blocks were read) and
-at least every ten minutes without one. The next run counts the recorded
-requests in `calls`, and those the killed run's families do not hold in the
-family `unrecorded`. The requests the killed run sent after its last record
-are in no count.
+A run stopped by SIGINT or SIGTERM that ends within its grace of 5 seconds
+records all its requests; a stop forced after the grace leaves them as a
+killed run does. A run that is killed leaves them as of its last record:
+before the window, at the start of each phase and at least every 30 seconds;
+in the window, at each update the follower stores (the requests sent until
+that update's blocks were read) and at least every ten minutes without one.
+The next run counts the recorded requests in `calls`, and those the killed
+run's families do not hold in the family `unrecorded`. The requests the killed
+run sent after its last record are in no count.
 
 ## Stop, continue, discard
 
@@ -351,26 +352,65 @@ Measured on Preprod:
   build was stopped once with SIGTERM and continued with the same command;
   its time is that of its two runs together.
 
-Mainnet: a build has not been run. The expected request count for a 7-day
-window is an estimate, from Mainnet's counts of outputs and transactions and
-the request pattern measured on Preprod: about 270,000 requests, and the
-histories of the profile addresses on top (about 5,900 requests for the
-mapping address). No duration is given for a whole build. On 2026-11-28 a
-Mainnet unit listing request answered in 0.25 to 7 seconds, slower the
-further its range of heights starts from the unit's first output; a build
-reads cNIGHT's listing (about 2,400 requests) in eight segments side by side,
-which those times put at about 35 to 60 minutes with four requests in flight,
-against about 3.5 hours in one sequence. That is about
-two orders of magnitude more requests than restoring a recent snapshot file
-and catching up from it: a restore sends no request, and catching up sends
-about one request per block ([provider](provider.md#catching-up)).
+Measured on Mainnet: a build with the horizon and target of the Mainnet
+snapshot file of release 0.6.0 (14,130,822 and 14,247,629: 116,807 blocks,
+about 27.3 days), at 5 requests a second with 4 in flight, gave the file's
+content digest
+`e56e029745cb183595dd8247f35e5425b13699e1fc07f9ba5b698d85da27d606`, and
+`verify` passed. It sent 512,174 requests in 31 h 43 min of running time. It
+ran twice: the first run was killed for memory as it entered `datums`
+([memory](#memory)), and the same command continued the build.
+
+| Family (`requests` of the report) | Requests |
+| --- | ---: |
+| `transactions`: `/txs/{hash}`, `/blocks/{hash}/txs/cbor` | 269,504 |
+| `outputs`: `/txs/{hash}/utxos` | 197,980 |
+| `pools`: the pool requests of the stake distributions | 23,383 |
+| `listings`: the unspent outputs and transaction lists of units and addresses | 18,824 |
+| `headers`: `/blocks/...` | 2,395 |
+| `assets`: `/assets/{unit}`, `/assets/{unit}/history` | 67 |
+| `epochs`: `/epochs/...` | 18 |
+| `genesis`: `/genesis` | 3 |
+| All (`calls`) | 512,174 |
+
+| Phase | Time | Requests |
+| --- | ---: | ---: |
+| `listing` | 50 min | 2,179 |
+| `quantities`, `since` | 11 min | 2,780 |
+| `transactions` | 10 h 49 min | 192,540 |
+| `addresses`, `history` | 1 h 16 min | 20,072 |
+| `validity` | 9 h 19 min | 165,017 |
+| `datums` to `base` | 4 min | 45 |
+| `window`: the blocks | 6 h 12 min | about 106,100 |
+| `window`: the stake distributions of 8 epochs | 3 h 2 min | about 23,400 |
+| `publish` | 20 s | 0 |
+
+The unit listing reads cNIGHT's listing in eight segments side by side: a
+Mainnet unit listing request answers in 0.25 to 7 seconds, slower the further
+its range of heights starts from the unit's first output. The requests of
+`since`, `transactions`, the window and its stake distributions grow with the
+window; those of `validity` grow with the transactions that created the
+outputs unspent at H. That is about two orders of magnitude more requests
+than restoring a recent snapshot file and catching up from it: a restore
+sends no request, and catching up sends about one request per block
+([provider](provider.md#catching-up)).
 
 Check the daily request allowance of your provider plan before a Mainnet
-build. When the provider answers 402, the build waits until the next UTC day
-and goes on, as the service does
-([provider](provider.md#refusals-and-outages)). The pace is
-`--requests-per-second`; lower it when the service of another database shares
-the key.
+build: at 5 requests a second a build sends up to 432,000 requests a UTC day.
+When the provider answers 402, the build waits until the next UTC day and
+goes on, as the service does ([provider](provider.md#refusals-and-outages)).
+The pace is `--requests-per-second`; lower it when the service of another
+database shares the key.
+
+### Memory
+
+On Mainnet, the build above reached 3.64 GiB of resident memory in the phases
+from `datums` to `base`, and held about 3.3 to 3.6 GiB through the window. In
+a container limited to 2 GiB the kernel killed it as it entered `datums`,
+without an error line, after 22 h 27 min and 382,588 requests; the same
+command, given more memory, continued from what the build had stored. Give a
+Mainnet build at least 4 GiB. The figures of the README are those of the
+service, `run`.
 
 ## Limits
 
